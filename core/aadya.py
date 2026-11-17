@@ -176,6 +176,9 @@ class AadyaCrownZero:
         self.future_radar_v2 = None
         self.future_radar_v2_initialization_status = "PENDING"
         self.future_radar_v2_initialization_error = None
+        self.focus_shield = None
+        self.focus_shield_initialization_status = "PENDING"
+        self.focus_shield_initialization_error = None
         self._ensure_aadya_tables()
 
     def _ensure_aadya_tables(self) -> None:
@@ -649,6 +652,27 @@ class AadyaCrownZero:
                     )
                 except Exception:
                     pass
+
+            try:
+                from core.aadya_focus_shield import AadyaFocusShield
+                self.focus_shield = AadyaFocusShield(db_path=self.db_path, aadya_core=self)
+                self.focus_shield_initialization_status = "INITIALIZED"
+                self.focus_shield_initialization_error = None
+            except Exception as fse:
+                self.focus_shield = None
+                self.focus_shield_initialization_status = "INITIALIZATION_FAILED"
+                self.focus_shield_initialization_error = str(fse)
+                try:
+                    log_audit_event(
+                        actor="AZ-001_AADYA",
+                        action="FOCUS_SHIELD_INITIALIZATION_FAILED",
+                        target="aadya_focus_shield",
+                        result="DEGRADED",
+                        details={"error": str(fse)},
+                        db_path=self.db_path
+                    )
+                except Exception:
+                    pass
         except Exception as e:
             self.is_initialized = False
             self.initialization_status = "INITIALIZATION_FAILED"
@@ -705,6 +729,9 @@ class AadyaCrownZero:
             self.future_radar_v2 = None
             self.future_radar_v2_initialization_status = "INITIALIZATION_FAILED"
             self.future_radar_v2_initialization_error = str(e)
+            self.focus_shield = None
+            self.focus_shield_initialization_status = "INITIALIZATION_FAILED"
+            self.focus_shield_initialization_error = str(e)
             # Fallback to stderr for persistent local log capture
             import sys
             sys.stderr.write(f"[AADYA_INIT_DEGRADED] Database initialization failed: {e}\n")
@@ -861,6 +888,14 @@ class AadyaCrownZero:
         if not self.future_radar_v2 or self.future_radar_v2_initialization_status != "INITIALIZED":
             raise RuntimeError(
                 f"AADYA Future Radar v2 is unavailable (status: {self.future_radar_v2_initialization_status}, error: {self.future_radar_v2_initialization_error})"
+            )
+
+    def _check_focus_shield_availability(self) -> None:
+        """Validates database and Focus Shield engine state; raises explicit RuntimeError if unavailable."""
+        self._check_db_health()
+        if not self.focus_shield or self.focus_shield_initialization_status != "INITIALIZED":
+            raise RuntimeError(
+                f"AADYA Focus Shield is unavailable (status: {self.focus_shield_initialization_status}, error: {self.focus_shield_initialization_error})"
             )
 
     # -------------------------------------------------------------------------
@@ -2339,6 +2374,61 @@ class AadyaCrownZero:
     def calculate_kairos_focus_windows(self, *args, **kwargs):
         self._check_future_radar_v2_availability()
         return self.future_radar_v2.calculate_kairos_focus_windows(*args, **kwargs)
+
+    # -------------------------------------------------------------------------
+    # WAVE 3: CONTEXT-AWARE FOCUS NOTIFICATION SHIELD
+    # -------------------------------------------------------------------------
+    def detect_focus_state(self, *args, **kwargs):
+        self._check_focus_shield_availability()
+        return self.focus_shield.detect_focus_state(*args, **kwargs)
+
+    def start_focus_session(self, *args, **kwargs):
+        self._check_focus_shield_availability()
+        return self.focus_shield.start_focus_session(*args, **kwargs)
+
+    def end_focus_session(self, *args, **kwargs):
+        self._check_focus_shield_availability()
+        return self.focus_shield.end_focus_session(*args, **kwargs)
+
+    def get_active_focus_session(self, *args, **kwargs):
+        self._check_focus_shield_availability()
+        return self.focus_shield.get_active_focus_session(*args, **kwargs)
+
+    def triage_notification(self, *args, **kwargs):
+        self._check_focus_shield_availability()
+        return self.focus_shield.triage_notification(*args, **kwargs)
+
+    def generate_calm_batch_digest(self, *args, **kwargs):
+        self._check_focus_shield_availability()
+        return self.focus_shield.generate_calm_batch_digest(*args, **kwargs)
+
+    def record_fatigue_observation(self, *args, **kwargs):
+        self._check_focus_shield_availability()
+        return self.focus_shield.record_fatigue_observation(*args, **kwargs)
+
+    def check_fatigue_status(self, *args, **kwargs):
+        self._check_focus_shield_availability()
+        return self.focus_shield.check_fatigue_status(*args, **kwargs)
+
+    def get_nuntia_integration_status(self, *args, **kwargs):
+        self._check_focus_shield_availability()
+        return self.focus_shield.get_nuntia_integration_status(*args, **kwargs)
+
+    def get_symbiote_integration_status(self, *args, **kwargs):
+        self._check_focus_shield_availability()
+        return self.focus_shield.get_symbiote_integration_status(*args, **kwargs)
+
+    def record_echo_preference_correction(self, *args, **kwargs):
+        self._check_focus_shield_availability()
+        return self.focus_shield.record_echo_preference_correction(*args, **kwargs)
+
+    def list_echo_preference_corrections(self, *args, **kwargs):
+        self._check_focus_shield_availability()
+        return self.focus_shield.list_echo_preference_corrections(*args, **kwargs)
+
+    def sanitize_focus_shield_for_tv_export(self, *args, **kwargs):
+        self._check_focus_shield_availability()
+        return self.focus_shield.sanitize_for_tv_export(*args, **kwargs)
 
 
 # Backward-compatibility alias and singleton instance
