@@ -212,6 +212,9 @@ class AadyaCrownZero:
         self.aegis_vow = None
         self.aegis_vow_initialization_status = "PENDING"
         self.aegis_vow_initialization_error = None
+        self.shadow_chamber = None
+        self.shadow_chamber_initialization_status = "PENDING"
+        self.shadow_chamber_initialization_error = None
         self._ensure_aadya_tables()
 
     def _ensure_aadya_tables(self) -> None:
@@ -937,6 +940,27 @@ class AadyaCrownZero:
                     )
                 except Exception:
                     pass
+
+            try:
+                from core.aadya_shadow_chamber import AadyaShadowChamberEngine
+                self.shadow_chamber = AadyaShadowChamberEngine(db_path=self.db_path, aadya_core=self)
+                self.shadow_chamber_initialization_status = "INITIALIZED"
+                self.shadow_chamber_initialization_error = None
+            except Exception as sce:
+                self.shadow_chamber = None
+                self.shadow_chamber_initialization_status = "INITIALIZATION_FAILED"
+                self.shadow_chamber_initialization_error = str(sce)
+                try:
+                    log_audit_event(
+                        actor="AZ-001_AADYA",
+                        action="SHADOW_CHAMBER_INITIALIZATION_FAILED",
+                        target="aadya_shadow_chamber",
+                        result="DEGRADED",
+                        details={"error": str(sce)},
+                        db_path=self.db_path
+                    )
+                except Exception:
+                    pass
         except Exception as e:
             self.is_initialized = False
             self.initialization_status = "INITIALIZATION_FAILED"
@@ -1029,6 +1053,9 @@ class AadyaCrownZero:
             self.aegis_vow = None
             self.aegis_vow_initialization_status = "INITIALIZATION_FAILED"
             self.aegis_vow_initialization_error = str(e)
+            self.shadow_chamber = None
+            self.shadow_chamber_initialization_status = "INITIALIZATION_FAILED"
+            self.shadow_chamber_initialization_error = str(e)
             # Fallback to stderr for persistent local log capture
             import sys
             sys.stderr.write(f"[AADYA_INIT_DEGRADED] Database initialization failed: {e}\n")
@@ -1281,6 +1308,14 @@ class AadyaCrownZero:
         if not self.aegis_vow or self.aegis_vow_initialization_status != "INITIALIZED":
             raise RuntimeError(
                 f"AADYA Aegis Vow Engine is unavailable (status: {self.aegis_vow_initialization_status}, error: {self.aegis_vow_initialization_error})"
+            )
+
+    def _check_shadow_chamber_availability(self) -> None:
+        """Validates database and Shadow Chamber engine state; raises explicit RuntimeError if unavailable."""
+        self._check_db_health()
+        if not self.shadow_chamber or self.shadow_chamber_initialization_status != "INITIALIZED":
+            raise RuntimeError(
+                f"AADYA Shadow Chamber Engine is unavailable (status: {self.shadow_chamber_initialization_status}, error: {self.shadow_chamber_initialization_error})"
             )
 
     # -------------------------------------------------------------------------
@@ -3163,6 +3198,89 @@ class AadyaCrownZero:
     def get_aegis_status(self, *args, **kwargs):
         self._check_aegis_vow_availability()
         return self.aegis_vow.get_aegis_status(*args, **kwargs)
+
+    # -------------------------------------------------------------------------
+    # WAVE 10: SHADOW-CHAMBER NOEMA-VOLATILE v2.0 (CANDOR-0)
+    # -------------------------------------------------------------------------
+    def create_shadow_session(self, *args, **kwargs):
+        self._check_shadow_chamber_availability()
+        return self.shadow_chamber.create_session(*args, **kwargs)
+
+    def start_scheduled_shadow_window(self, *args, **kwargs):
+        self._check_shadow_chamber_availability()
+        return self.shadow_chamber.start_scheduled_window(*args, **kwargs)
+
+    def get_shadow_session_status(self, *args, **kwargs):
+        self._check_shadow_chamber_availability()
+        return self.shadow_chamber.get_session_status(*args, **kwargs)
+
+    def purge_shadow_chamber(self, *args, **kwargs):
+        self._check_shadow_chamber_availability()
+        return self.shadow_chamber.purge_chamber(*args, **kwargs)
+
+    def trigger_shadow_screen_lock_purge(self, *args, **kwargs):
+        self._check_shadow_chamber_availability()
+        return self.shadow_chamber.trigger_screen_lock_purge(*args, **kwargs)
+
+    def exit_shadow_chamber(self, *args, **kwargs):
+        self._check_shadow_chamber_availability()
+        return self.shadow_chamber.exit_chamber(*args, **kwargs)
+
+    def write_volatile_record(self, *args, **kwargs):
+        self._check_shadow_chamber_availability()
+        return self.shadow_chamber.write_volatile_record(*args, **kwargs)
+
+    def read_volatile_records(self, *args, **kwargs):
+        self._check_shadow_chamber_availability()
+        return self.shadow_chamber.read_volatile_records(*args, **kwargs)
+
+    def generate_candor_critique(self, *args, **kwargs):
+        self._check_shadow_chamber_availability()
+        return self.shadow_chamber.generate_candor_critique(*args, **kwargs)
+
+    def stress_test_plan(self, *args, **kwargs):
+        self._check_shadow_chamber_availability()
+        return self.shadow_chamber.stress_test_plan(*args, **kwargs)
+
+    def critique_vulnerabilities(self, *args, **kwargs):
+        self._check_shadow_chamber_availability()
+        return self.shadow_chamber.critique_vulnerabilities(*args, **kwargs)
+
+    def dispatch_overlord_directive(self, *args, **kwargs):
+        self._check_shadow_chamber_availability()
+        return self.shadow_chamber.dispatch_overlord_directive(*args, **kwargs)
+
+    def dispatch_codeact_execution(self, *args, **kwargs):
+        self._check_shadow_chamber_availability()
+        return self.shadow_chamber.dispatch_codeact_execution(*args, **kwargs)
+
+    def dispatch_genesis_forge_synthesis(self, *args, **kwargs):
+        self._check_shadow_chamber_availability()
+        return self.shadow_chamber.dispatch_genesis_forge_synthesis(*args, **kwargs)
+
+    def dispatch_osint_armory_query(self, *args, **kwargs):
+        self._check_shadow_chamber_availability()
+        return self.shadow_chamber.dispatch_osint_armory_query(*args, **kwargs)
+
+    def stage_chamber_action(self, *args, **kwargs):
+        self._check_shadow_chamber_availability()
+        return self.shadow_chamber.stage_chamber_action(*args, **kwargs)
+
+    def execute_staged_chamber_action(self, *args, **kwargs):
+        self._check_shadow_chamber_availability()
+        return self.shadow_chamber.execute_staged_chamber_action(*args, **kwargs)
+
+    def verify_memory_destruction(self, *args, **kwargs):
+        self._check_shadow_chamber_availability()
+        return self.shadow_chamber.verify_memory_destruction(*args, **kwargs)
+
+    def export_shadow_tv_safe_summary(self, *args, **kwargs):
+        self._check_shadow_chamber_availability()
+        return self.shadow_chamber.export_tv_safe_summary(*args, **kwargs)
+
+    def get_shadow_chamber_status(self, *args, **kwargs):
+        self._check_shadow_chamber_availability()
+        return self.shadow_chamber.get_chamber_status(*args, **kwargs)
 
 
 # Backward-compatibility alias and singleton instance

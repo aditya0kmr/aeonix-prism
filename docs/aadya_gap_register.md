@@ -45,10 +45,10 @@ This gap register maps every requirement from the governing documents against th
 | **REQ-AADYA-8.6-02** | §8.6: Cross-Media Face/Video ID (VISIA-BIO + AURA-GREET) | **IMPLEMENTED** | `core/aadya_visia_bio.py` | Complete in Wave 9. 512-D ArcFace keyframe evaluation across live camera, local gallery, and video keyframes with 0.80 cosine threshold, context-aware greetings via VOX, and Fire TV Command Deck TV_SAFE export. |
 | **REQ-AADYA-8.6-03** | §8.6: Authorized Self-OSINT Footprint Radar | **IMPLEMENTED** | `core/aadya_mirror_trace.py` | Complete in Wave 9. 64-bit pHash computation (Hamming distance threshold <= 8), public profile/handle/media discovery, unapproved personal media alerts, credential leak alerts, and impersonation alerts. |
 | **REQ-AADYA-8.6-04** | §8.6: Immutable Zero-Harm Invariant (AEGIS-VOW) | **IMPLEMENTED** | `core/aadya_aegis_vow.py` | Complete in Wave 9. Deterministic zero-harm safety kernel inside SENTINEL AZ-056 enforcing 5 invariants: data/codebase loss prevention with mandatory RECOVERY VAULT snapshots, absolute financial air-gap, PII/soul-file leak prevention, legal/OpSec compliance, and cognitive burnout guards. |
-| **REQ-AADYA-8.7-01** | §8.7: Volatile RAM-Only Memory (:memory: + TTL) | **NOT_IMPLEMENTED** | None. | Missing in-memory SQLite workspace, ring-buffer, flash-write prohibition, and instant purge triggers. |
-| **REQ-AADYA-8.7-02** | §8.7: Direct Candor & Adversarial Analysis (CANDOR-0) | **NOT_IMPLEMENTED** | None. | Missing unvarnished red-team feedback and toolchain orchestrator inside volatile workspace. |
-| **REQ-AADYA-8.7-03** | §8.7: Absolute Financial Quarantine in Shadow Chamber | **NOT_IMPLEMENTED** | None. | Must be enforced inside the upcoming SHADOW-CHAMBER engine. |
-| **REQ-AADYA-8.7-04** | §8.7: Mandatory Password Gate & OS Safety Floor | **NOT_IMPLEMENTED** | None. | Shadow Chamber external action gate required. |
+| **REQ-AADYA-8.7-01** | §8.7: Volatile RAM-Only Memory (:memory: + TTL) | **IMPLEMENTED** | `core/aadya_shadow_chamber.py` | Complete in Wave 10. `sqlite3.connect(":memory:")` volatile database, locked RAM ring-buffer (capacity 1000), zero writes to flash/FTS5/BlackBox/RecoveryVault, and instant/screen-lock/exit purge triggers. |
+| **REQ-AADYA-8.7-02** | §8.7: Direct Candor & Adversarial Analysis (CANDOR-0) | **IMPLEMENTED** | `core/aadya_shadow_chamber.py` | Complete in Wave 10. Unvarnished red-team feedback, plan stress-testing for SPOFs and bottlenecks, vulnerability critique, padding removal, and direct connections to OVERLORD AZ-109, CODEACT-X AZ-103, GENESIS-FORGE AZ-090, and OSINT-ARMORY AZ-105. |
+| **REQ-AADYA-8.7-03** | §8.7: Absolute Financial Quarantine in Shadow Chamber | **IMPLEMENTED** | `core/aadya_shadow_chamber.py` | Complete in Wave 10. Non-overridable hard financial air-gap raising `FinancialQuarantineViolationError` across all volatile inputs, directives, and critiques. |
+| **REQ-AADYA-8.7-04** | §8.7: Mandatory Password Gate & OS Safety Floor | **IMPLEMENTED** | `core/aadya_shadow_chamber.py` | Complete in Wave 10. External commands and system modifications staged inside chamber strictly require POCO Master Root Password and single-use cryptographic nonce with prohibition on unlawful network/CCTV intrusion. |
 | **REQ-AADYA-8.8-01** | §8.8: SpiderFoot OSINT Orchestration (SPIDER-WEAVER) | **NOT_IMPLEMENTED** | None. | Missing headless SpiderFoot daemon controller and NEXUS entity streaming. |
 | **REQ-AADYA-8.8-02** | §8.8: Global "God's-Eye" Spatial Radar (OMNI-GAZE) | **NOT_IMPLEMENTED** | None. | Missing public telemetry aggregation (ADS-B, AIS, satellites, weather) and camera fusion. |
 | **REQ-AADYA-8.8-03** | §8.8: Lawful Scope & Password-Gated Execution | **NOT_IMPLEMENTED** | None. | Sweeps restricted to open public telemetry with POCO root password checks. |
@@ -109,10 +109,10 @@ Based on dependency ordering and strict document alignment:
 9. **Wave 9 (COMPLETE): Voice Separation, Face ID & Self-OSINT**
    - Implemented `core/aadya_voice_isolate.py`, `core/aadya_visia_bio.py`, `core/aadya_mirror_trace.py`, `core/aadya_aegis_vow.py`
    - Validated with 35 tests in `tests/test_aadya_wave9_v5_capabilities.py`
-10. **Wave 10 (NEXT): SHADOW-CHAMBER Volatile Workspace**
-    - Create `core/aadya_shadow_chamber.py`
-    - Create `tests/test_aadya_wave10_shadow_chamber.py`
-11. **Wave 11: PANOPTES-CROWN & EXOCORTEX Contracts**
+10. **Wave 10 (COMPLETE): SHADOW-CHAMBER Volatile Workspace**
+    - Implemented `core/aadya_shadow_chamber.py`
+    - Validated with 30 tests in `tests/test_aadya_wave10_shadow_chamber.py`
+11. **Wave 11 (NEXT): PANOPTES-CROWN & EXOCORTEX Contracts**
     - Create `core/aadya_panoptes_crown.py`, `core/aadya_exocortex.py`
     - Create `tests/test_aadya_wave11_panoptes_exocortex.py`
 12. **Wave 12: AADYA Fire TV Workspace**
