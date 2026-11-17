@@ -56,11 +56,11 @@ This gap register maps every requirement from the governing documents against th
 | **REQ-AADYA-8.9-02** | §8.9: Zero-Trust Encrypted Mesh Bridge | **IMPLEMENTED** | `core/aadya_exocortex.py` | Complete in Wave 11. Zero public inbound internet ports on GCP firewall, WireGuard/Tailscale encrypted mesh tunnel contract, mTLS authentication handshake validation, and FastAPI MCP worker brief streaming. |
 | **REQ-AADYA-8.9-03** | §8.9: Autonomous Workstation Offloading | **IMPLEMENTED** | `core/aadya_exocortex.py` | Complete in Wave 11. Headless browser deep research (Playwright/Crawl4AI), 24/7 background telemetry offloading, Docker container sandbox execution for cloned repos, and larger open-weight model contracts. |
 | **REQ-AADYA-8.9-04** | §8.9: Strict Data Quarantine, Billing Caps & Root Gate | **IMPLEMENTED** | `core/aadya_exocortex.py` | Complete in Wave 11. Data quarantine blocking raw biometrics and private notes from cloud VM, CHRONOS billing caps with auto-suspension on breach ($20/mo cap), idle auto-stop guard, and POCO root password gate for cloud infra and code merge. |
-| **REQ-AADYA-AURORA-01** | §15, AZ-001: Living Observatory UI Identity | **NOT_IMPLEMENTED** | Fire TV launcher repo (`aeonix-prism-aurora-launcher`). | Missing AZ-001 identity, warm study territory, horizon seed emblem, and rising-thirds chime. |
-| **REQ-AADYA-AURORA-02** | §15, AZ-001: Workspace View Composition | **NOT_IMPLEMENTED** | Fire TV launcher repo. | Missing role controls, actual status, permitted actions, evidence, and identity settings surfaces. |
-| **REQ-AADYA-AURORA-03** | §13: Truthful State & Missing Telemetry | **NOT_IMPLEMENTED** | Fire TV launcher repo. | Missing UNKNOWN labels for missing telemetry and UNAVAILABLE labels for pending operations. |
-| **REQ-AADYA-AURORA-04** | §14: D-Pad Navigation & Back Restoration | **NOT_IMPLEMENTED** | Fire TV launcher repo. | Missing stable focus restoration and D-pad event handling for AADYA workspace. |
-| **REQ-AADYA-AURORA-05** | §4, §16B: TV Security Invariant: No Protected Approve | **NOT_IMPLEMENTED** | Fire TV launcher repo. | Protected actions must strictly direct operator to POCO device for approval. |
+| **REQ-AADYA-AURORA-01** | §15, AZ-001: Living Observatory UI Identity | **IMPLEMENTED** | `aether-launcher`: `AadyaIdentityManifest.java`, `view_workspace_aadya.xml`. | AZ-001 canonical identity, Warm Study Horizon Seed visual territory, gentle unfold motion, and rising-thirds acoustic target. |
+| **REQ-AADYA-AURORA-02** | §15, AZ-001: Workspace View Composition | **IMPLEMENTED** | `aether-launcher`: `AadyaWorkspaceStateModel.java`, `view_workspace_aadya.xml`. | 5 mandatory surfaces implemented: Actual Status, Role Controls, Permitted Actions, Evidence & Limitations, and Identity Settings. |
+| **REQ-AADYA-AURORA-03** | §13: Truthful State & Missing Telemetry | **IMPLEMENTED** | `aether-launcher`: `AadyaWorkspaceStateModel.java`. | UNKNOWN displayed for unverified/missing telemetry, UNAVAILABLE for pending/unimplemented operations. |
+| **REQ-AADYA-AURORA-04** | §14: D-Pad Navigation & Back Restoration | **IMPLEMENTED** | `aether-launcher`: `AadyaWorkspaceStateModel.java`, `ObservatoryController.java`. | Stable D-pad focus states, focus restoration after update/modal dismissal, and Back navigation preservation. |
+| **REQ-AADYA-AURORA-05** | §4, §16B: TV Security Invariant: No Protected Approve | **IMPLEMENTED** | `aether-launcher`: `AadyaWorkspaceStateModel.java`, `view_workspace_aadya.xml`. | Enforces TV read/inspect/deny/pause-only invariant. TV client offers NO protected approve action; operators are strictly directed to POCO sovereign device. |
 
 ---
 
@@ -115,8 +115,9 @@ Based on dependency ordering and strict document alignment:
 11. **Wave 11 (COMPLETE): PANOPTES-CROWN & EXOCORTEX Contracts**
     - Implemented `core/aadya_panoptes_crown.py` and `core/aadya_exocortex.py`
     - Validated with 40 tests in `tests/test_aadya_wave11_panoptes_exocortex.py`
-12. **Wave 12 (NEXT): AADYA Fire TV Workspace**
-    - Implement AZ-001 in `aeonix-prism-aurora-launcher`
-13. **Wave 13: Controlled First Local Activation Runbook**
+12. **Wave 12 (COMPLETE): AADYA Fire TV Workspace**
+    - Implemented AZ-001 in `aeonix-prism-aurora-launcher` (`AadyaIdentityManifest.java`, `AadyaWorkspaceStateModel.java`, `view_workspace_aadya.xml`, `ObservatoryController.java`)
+    - Validated with 24 tests in `AadyaWorkspaceTest.java` (355/355 launcher tests passing)
+13. **Wave 13 (NEXT): Controlled First Local Activation Runbook**
     - Create `core/aadya_activation_runbook.py`
     - Create `tests/test_aadya_wave13_activation_runbook.py`
