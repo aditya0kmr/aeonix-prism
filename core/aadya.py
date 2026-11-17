@@ -224,6 +224,9 @@ class AadyaCrownZero:
         self.activation_runbook = None
         self.activation_runbook_initialization_status = "PENDING"
         self.activation_runbook_initialization_error = None
+        self.activation_execution = None
+        self.activation_execution_initialization_status = "PENDING"
+        self.activation_execution_initialization_error = None
         self._ensure_aadya_tables()
 
     def _ensure_aadya_tables(self) -> None:
@@ -1033,6 +1036,31 @@ class AadyaCrownZero:
                     )
                 except Exception:
                     pass
+
+            try:
+                from core.aadya_activation_execution import AadyaActivationExecutionEngine
+                self.activation_execution = AadyaActivationExecutionEngine(
+                    db_path=self.db_path,
+                    parent_crown_zero=self,
+                    runbook_engine=self.activation_runbook
+                )
+                self.activation_execution_initialization_status = self.activation_execution.initialization_status
+                self.activation_execution_initialization_error = self.activation_execution.init_error
+            except Exception as aee:
+                self.activation_execution = None
+                self.activation_execution_initialization_status = "INITIALIZATION_FAILED"
+                self.activation_execution_initialization_error = str(aee)
+                try:
+                    log_audit_event(
+                        actor="AZ-001_AADYA",
+                        action="ACTIVATION_EXECUTION_INITIALIZATION_FAILED",
+                        target="aadya_activation_execution",
+                        result="DEGRADED",
+                        details={"error": str(aee)},
+                        db_path=self.db_path
+                    )
+                except Exception:
+                    pass
         except Exception as e:
             self.is_initialized = False
             self.initialization_status = "INITIALIZATION_FAILED"
@@ -1137,6 +1165,9 @@ class AadyaCrownZero:
             self.activation_runbook = None
             self.activation_runbook_initialization_status = "INITIALIZATION_FAILED"
             self.activation_runbook_initialization_error = str(e)
+            self.activation_execution = None
+            self.activation_execution_initialization_status = "INITIALIZATION_FAILED"
+            self.activation_execution_initialization_error = str(e)
             # Fallback to stderr for persistent local log capture
             import sys
             sys.stderr.write(f"[AADYA_INIT_DEGRADED] Database initialization failed: {e}\n")
@@ -1421,6 +1452,14 @@ class AadyaCrownZero:
         if not self.activation_runbook or self.activation_runbook_initialization_status != "INITIALIZED":
             raise RuntimeError(
                 f"AADYA Activation Runbook Engine is unavailable (status: {self.activation_runbook_initialization_status}, error: {self.activation_runbook_initialization_error})"
+            )
+
+    def _check_activation_execution_availability(self) -> None:
+        """Validates database and activation execution engine state; raises explicit RuntimeError if unavailable."""
+        self._check_db_health()
+        if not self.activation_execution or self.activation_execution_initialization_status != "INITIALIZED":
+            raise RuntimeError(
+                f"AADYA Activation Execution Engine is unavailable (status: {self.activation_execution_initialization_status}, error: {self.activation_execution_initialization_error})"
             )
 
     # -------------------------------------------------------------------------
@@ -3600,6 +3639,34 @@ class AadyaCrownZero:
     def check_activation_safety_invariants(self, *args, **kwargs):
         self._check_activation_runbook_availability()
         return self.activation_runbook.check_safety_invariants(*args, **kwargs)
+
+    # -------------------------------------------------------------------------
+    # Wave 14 Activation Operational Execution Engine Delegations
+    # -------------------------------------------------------------------------
+
+    def load_activation_runbook_plan(self, *args, **kwargs):
+        self._check_activation_execution_availability()
+        return self.activation_execution.load_runbook_plan(*args, **kwargs)
+
+    def validate_activation_phase_gate(self, *args, **kwargs):
+        self._check_activation_execution_availability()
+        return self.activation_execution.validate_phase_gate(*args, **kwargs)
+
+    def execute_activation_phase(self, *args, **kwargs):
+        self._check_activation_execution_availability()
+        return self.activation_execution.execute_phase(*args, **kwargs)
+
+    def execute_full_controlled_activation(self, *args, **kwargs):
+        self._check_activation_execution_availability()
+        return self.activation_execution.execute_full_controlled_activation(*args, **kwargs)
+
+    def create_activation_recovery_snapshot(self, *args, **kwargs):
+        self._check_activation_execution_availability()
+        return self.activation_execution.create_recovery_vault_snapshot(*args, **kwargs)
+
+    def check_activation_execution_safety_invariants(self, *args, **kwargs):
+        self._check_activation_execution_availability()
+        return self.activation_execution.check_safety_invariants(*args, **kwargs)
 
 
 # Backward-compatibility alias and singleton instance
