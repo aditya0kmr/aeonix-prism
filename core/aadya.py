@@ -179,6 +179,9 @@ class AadyaCrownZero:
         self.focus_shield = None
         self.focus_shield_initialization_status = "PENDING"
         self.focus_shield_initialization_error = None
+        self.decision_shadowing = None
+        self.decision_shadowing_initialization_status = "PENDING"
+        self.decision_shadowing_initialization_error = None
         self._ensure_aadya_tables()
 
     def _ensure_aadya_tables(self) -> None:
@@ -673,6 +676,27 @@ class AadyaCrownZero:
                     )
                 except Exception:
                     pass
+
+            try:
+                from core.aadya_decision_shadowing import AadyaDecisionShadowing
+                self.decision_shadowing = AadyaDecisionShadowing(db_path=self.db_path, aadya_core=self)
+                self.decision_shadowing_initialization_status = "INITIALIZED"
+                self.decision_shadowing_initialization_error = None
+            except Exception as dse:
+                self.decision_shadowing = None
+                self.decision_shadowing_initialization_status = "INITIALIZATION_FAILED"
+                self.decision_shadowing_initialization_error = str(dse)
+                try:
+                    log_audit_event(
+                        actor="AZ-001_AADYA",
+                        action="DECISION_SHADOWING_INITIALIZATION_FAILED",
+                        target="aadya_decision_shadowing",
+                        result="DEGRADED",
+                        details={"error": str(dse)},
+                        db_path=self.db_path
+                    )
+                except Exception:
+                    pass
         except Exception as e:
             self.is_initialized = False
             self.initialization_status = "INITIALIZATION_FAILED"
@@ -732,6 +756,9 @@ class AadyaCrownZero:
             self.focus_shield = None
             self.focus_shield_initialization_status = "INITIALIZATION_FAILED"
             self.focus_shield_initialization_error = str(e)
+            self.decision_shadowing = None
+            self.decision_shadowing_initialization_status = "INITIALIZATION_FAILED"
+            self.decision_shadowing_initialization_error = str(e)
             # Fallback to stderr for persistent local log capture
             import sys
             sys.stderr.write(f"[AADYA_INIT_DEGRADED] Database initialization failed: {e}\n")
@@ -896,6 +923,14 @@ class AadyaCrownZero:
         if not self.focus_shield or self.focus_shield_initialization_status != "INITIALIZED":
             raise RuntimeError(
                 f"AADYA Focus Shield is unavailable (status: {self.focus_shield_initialization_status}, error: {self.focus_shield_initialization_error})"
+            )
+
+    def _check_decision_shadowing_availability(self) -> None:
+        """Validates database and Decision Shadowing engine state; raises explicit RuntimeError if unavailable."""
+        self._check_db_health()
+        if not self.decision_shadowing or self.decision_shadowing_initialization_status != "INITIALIZED":
+            raise RuntimeError(
+                f"AADYA Decision Shadowing is unavailable (status: {self.decision_shadowing_initialization_status}, error: {self.decision_shadowing_initialization_error})"
             )
 
     # -------------------------------------------------------------------------
@@ -2429,6 +2464,33 @@ class AadyaCrownZero:
     def sanitize_focus_shield_for_tv_export(self, *args, **kwargs):
         self._check_focus_shield_availability()
         return self.focus_shield.sanitize_for_tv_export(*args, **kwargs)
+
+    # -------------------------------------------------------------------------
+    # WAVE 4: DECISION SHADOWING & OPPORTUNITY SYNTHESIS
+    # -------------------------------------------------------------------------
+    def shadow_decision(self, *args, **kwargs):
+        self._check_decision_shadowing_availability()
+        return self.decision_shadowing.shadow_decision(*args, **kwargs)
+
+    def create_decision_cross_link(self, *args, **kwargs):
+        self._check_decision_shadowing_availability()
+        return self.decision_shadowing.create_cross_link(*args, **kwargs)
+
+    def list_decision_cross_links(self, *args, **kwargs):
+        self._check_decision_shadowing_availability()
+        return self.decision_shadowing.list_cross_links(*args, **kwargs)
+
+    def run_premortem(self, *args, **kwargs):
+        self._check_decision_shadowing_availability()
+        return self.decision_shadowing.run_premortem(*args, **kwargs)
+
+    def get_historian_integration_status(self, *args, **kwargs):
+        self._check_decision_shadowing_availability()
+        return self.decision_shadowing.get_historian_integration_status(*args, **kwargs)
+
+    def sanitize_decision_shadowing_for_tv_export(self, *args, **kwargs):
+        self._check_decision_shadowing_availability()
+        return self.decision_shadowing.sanitize_for_tv_export(*args, **kwargs)
 
 
 # Backward-compatibility alias and singleton instance
