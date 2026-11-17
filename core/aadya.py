@@ -215,6 +215,12 @@ class AadyaCrownZero:
         self.shadow_chamber = None
         self.shadow_chamber_initialization_status = "PENDING"
         self.shadow_chamber_initialization_error = None
+        self.panoptes_crown = None
+        self.panoptes_crown_initialization_status = "PENDING"
+        self.panoptes_crown_initialization_error = None
+        self.exocortex = None
+        self.exocortex_initialization_status = "PENDING"
+        self.exocortex_initialization_error = None
         self._ensure_aadya_tables()
 
     def _ensure_aadya_tables(self) -> None:
@@ -961,6 +967,48 @@ class AadyaCrownZero:
                     )
                 except Exception:
                     pass
+
+            try:
+                from core.aadya_panoptes_crown import AadyaPanoptesCrownEngine
+                self.panoptes_crown = AadyaPanoptesCrownEngine(db_path=self.db_path, aadya_core=self)
+                self.panoptes_crown_initialization_status = "INITIALIZED"
+                self.panoptes_crown_initialization_error = None
+            except Exception as pce:
+                self.panoptes_crown = None
+                self.panoptes_crown_initialization_status = "INITIALIZATION_FAILED"
+                self.panoptes_crown_initialization_error = str(pce)
+                try:
+                    log_audit_event(
+                        actor="AZ-001_AADYA",
+                        action="PANOPTES_CROWN_INITIALIZATION_FAILED",
+                        target="aadya_panoptes_crown",
+                        result="DEGRADED",
+                        details={"error": str(pce)},
+                        db_path=self.db_path
+                    )
+                except Exception:
+                    pass
+
+            try:
+                from core.aadya_exocortex import AadyaExocortexEngine
+                self.exocortex = AadyaExocortexEngine(db_path=self.db_path, aadya_core=self)
+                self.exocortex_initialization_status = "INITIALIZED"
+                self.exocortex_initialization_error = None
+            except Exception as eee:
+                self.exocortex = None
+                self.exocortex_initialization_status = "INITIALIZATION_FAILED"
+                self.exocortex_initialization_error = str(eee)
+                try:
+                    log_audit_event(
+                        actor="AZ-001_AADYA",
+                        action="EXOCORTEX_INITIALIZATION_FAILED",
+                        target="aadya_exocortex",
+                        result="DEGRADED",
+                        details={"error": str(eee)},
+                        db_path=self.db_path
+                    )
+                except Exception:
+                    pass
         except Exception as e:
             self.is_initialized = False
             self.initialization_status = "INITIALIZATION_FAILED"
@@ -1056,6 +1104,12 @@ class AadyaCrownZero:
             self.shadow_chamber = None
             self.shadow_chamber_initialization_status = "INITIALIZATION_FAILED"
             self.shadow_chamber_initialization_error = str(e)
+            self.panoptes_crown = None
+            self.panoptes_crown_initialization_status = "INITIALIZATION_FAILED"
+            self.panoptes_crown_initialization_error = str(e)
+            self.exocortex = None
+            self.exocortex_initialization_status = "INITIALIZATION_FAILED"
+            self.exocortex_initialization_error = str(e)
             # Fallback to stderr for persistent local log capture
             import sys
             sys.stderr.write(f"[AADYA_INIT_DEGRADED] Database initialization failed: {e}\n")
@@ -1316,6 +1370,22 @@ class AadyaCrownZero:
         if not self.shadow_chamber or self.shadow_chamber_initialization_status != "INITIALIZED":
             raise RuntimeError(
                 f"AADYA Shadow Chamber Engine is unavailable (status: {self.shadow_chamber_initialization_status}, error: {self.shadow_chamber_initialization_error})"
+            )
+
+    def _check_panoptes_crown_availability(self) -> None:
+        """Validates database and PANOPTES-CROWN engine state; raises explicit RuntimeError if unavailable."""
+        self._check_db_health()
+        if not self.panoptes_crown or self.panoptes_crown_initialization_status != "INITIALIZED":
+            raise RuntimeError(
+                f"AADYA PANOPTES-CROWN Engine is unavailable (status: {self.panoptes_crown_initialization_status}, error: {self.panoptes_crown_initialization_error})"
+            )
+
+    def _check_exocortex_availability(self) -> None:
+        """Validates database and EXOCORTEX engine state; raises explicit RuntimeError if unavailable."""
+        self._check_db_health()
+        if not self.exocortex or self.exocortex_initialization_status != "INITIALIZED":
+            raise RuntimeError(
+                f"AADYA EXOCORTEX Engine is unavailable (status: {self.exocortex_initialization_status}, error: {self.exocortex_initialization_error})"
             )
 
     # -------------------------------------------------------------------------
@@ -3281,6 +3351,196 @@ class AadyaCrownZero:
     def get_shadow_chamber_status(self, *args, **kwargs):
         self._check_shadow_chamber_availability()
         return self.shadow_chamber.get_chamber_status(*args, **kwargs)
+
+    # -------------------------------------------------------------------------
+    # WAVE 11: PANOPTES-CROWN (APEX OSINT & SPATIAL TELEMETRY)
+    # -------------------------------------------------------------------------
+    def orchestrate_spiderfoot_sweep(self, *args, **kwargs):
+        self._check_panoptes_crown_availability()
+        return self.panoptes_crown.orchestrate_spiderfoot_sweep(*args, **kwargs)
+
+    def run_panoptes_passive_discovery(self, *args, **kwargs):
+        self._check_panoptes_crown_availability()
+        return self.panoptes_crown.run_passive_discovery(*args, **kwargs)
+
+    def run_panoptes_dns_discovery(self, *args, **kwargs):
+        self._check_panoptes_crown_availability()
+        return self.panoptes_crown.run_dns_discovery(*args, **kwargs)
+
+    def query_panoptes_whois_history(self, *args, **kwargs):
+        self._check_panoptes_crown_availability()
+        return self.panoptes_crown.query_whois_history(*args, **kwargs)
+
+    def query_panoptes_cert_transparency(self, *args, **kwargs):
+        self._check_panoptes_crown_availability()
+        return self.panoptes_crown.query_cert_transparency(*args, **kwargs)
+
+    def query_panoptes_bgp_asn(self, *args, **kwargs):
+        self._check_panoptes_crown_availability()
+        return self.panoptes_crown.query_bgp_asn(*args, **kwargs)
+
+    def scan_panoptes_code_leaks(self, *args, **kwargs):
+        self._check_panoptes_crown_availability()
+        return self.panoptes_crown.scan_code_leaks(*args, **kwargs)
+
+    def query_panoptes_breach_metadata(self, *args, **kwargs):
+        self._check_panoptes_crown_availability()
+        return self.panoptes_crown.query_breach_metadata(*args, **kwargs)
+
+    def scan_panoptes_social_platforms(self, *args, **kwargs):
+        self._check_panoptes_crown_availability()
+        return self.panoptes_crown.scan_social_platforms(*args, **kwargs)
+
+    def stream_panoptes_entities_to_nexus(self, *args, **kwargs):
+        self._check_panoptes_crown_availability()
+        return self.panoptes_crown.stream_entities_to_nexus(*args, **kwargs)
+
+    def integrate_panoptes_hyperloop(self, *args, **kwargs):
+        self._check_panoptes_crown_availability()
+        return self.panoptes_crown.integrate_hyperloop_correlations(*args, **kwargs)
+
+    def prune_panoptes_skeptic_false_positives(self, *args, **kwargs):
+        self._check_panoptes_crown_availability()
+        return self.panoptes_crown.prune_skeptic_false_positives(*args, **kwargs)
+
+    def aggregate_spatial_telemetry(self, *args, **kwargs):
+        self._check_panoptes_crown_availability()
+        return self.panoptes_crown.aggregate_spatial_telemetry(*args, **kwargs)
+
+    def get_adsb_telemetry(self, *args, **kwargs):
+        self._check_panoptes_crown_availability()
+        return self.panoptes_crown.get_adsb_telemetry(*args, **kwargs)
+
+    def get_ais_maritime_telemetry(self, *args, **kwargs):
+        self._check_panoptes_crown_availability()
+        return self.panoptes_crown.get_ais_maritime_telemetry(*args, **kwargs)
+
+    def get_satellite_passes(self, *args, **kwargs):
+        self._check_panoptes_crown_availability()
+        return self.panoptes_crown.get_satellite_passes(*args, **kwargs)
+
+    def get_seismic_weather_telemetry(self, *args, **kwargs):
+        self._check_panoptes_crown_availability()
+        return self.panoptes_crown.get_seismic_weather_telemetry(*args, **kwargs)
+
+    def get_bgp_outage_telemetry(self, *args, **kwargs):
+        self._check_panoptes_crown_availability()
+        return self.panoptes_crown.get_bgp_outage_telemetry(*args, **kwargs)
+
+    def get_panoptes_webcam_telemetry(self, *args, **kwargs):
+        self._check_panoptes_crown_availability()
+        return self.panoptes_crown.get_webcam_telemetry(*args, **kwargs)
+
+    def query_osm_overpass_infrastructure(self, *args, **kwargs):
+        self._check_panoptes_crown_availability()
+        return self.panoptes_crown.query_osm_overpass_infrastructure(*args, **kwargs)
+
+    def fuse_local_camera_stream(self, *args, **kwargs):
+        self._check_panoptes_crown_availability()
+        return self.panoptes_crown.fuse_local_camera_stream(*args, **kwargs)
+
+    def get_panoptes_lan_topology(self, *args, **kwargs):
+        self._check_panoptes_crown_availability()
+        return self.panoptes_crown.get_lan_topology(*args, **kwargs)
+
+    def get_panoptes_beacon_radar(self, *args, **kwargs):
+        self._check_panoptes_crown_availability()
+        return self.panoptes_crown.get_beacon_radar(*args, **kwargs)
+
+    def export_worldview_3d_payload(self, *args, **kwargs):
+        self._check_panoptes_crown_availability()
+        return self.panoptes_crown.export_worldview_3d_payload(*args, **kwargs)
+
+    def set_geofence_tripwire(self, *args, **kwargs):
+        self._check_panoptes_crown_availability()
+        return self.panoptes_crown.set_geofence_tripwire(*args, **kwargs)
+
+    def evaluate_panoptes_tripwires(self, *args, **kwargs):
+        self._check_panoptes_crown_availability()
+        return self.panoptes_crown.evaluate_tripwires(*args, **kwargs)
+
+    def run_repo_scout(self, *args, **kwargs):
+        self._check_panoptes_crown_availability()
+        return self.panoptes_crown.run_repo_scout(*args, **kwargs)
+
+    def run_auto_installer(self, *args, **kwargs):
+        self._check_panoptes_crown_availability()
+        return self.panoptes_crown.run_auto_installer(*args, **kwargs)
+
+    def run_mcp_weaver(self, *args, **kwargs):
+        self._check_panoptes_crown_availability()
+        return self.panoptes_crown.run_mcp_weaver(*args, **kwargs)
+
+    def persist_toolchain_in_hermes(self, *args, **kwargs):
+        self._check_panoptes_crown_availability()
+        return self.panoptes_crown.persist_toolchain_in_hermes(*args, **kwargs)
+
+    def get_panoptes_crown_status(self, *args, **kwargs):
+        self._check_panoptes_crown_availability()
+        return self.panoptes_crown.get_engine_status(*args, **kwargs)
+
+    # -------------------------------------------------------------------------
+    # WAVE 11: AADYA-EXOCORTEX (DEDICATED CLOUD WORKSTATION)
+    # -------------------------------------------------------------------------
+    def get_three_node_architecture(self, *args, **kwargs):
+        self._check_exocortex_availability()
+        return self.exocortex.get_three_node_architecture(*args, **kwargs)
+
+    def configure_mesh_bridge(self, *args, **kwargs):
+        self._check_exocortex_availability()
+        return self.exocortex.configure_mesh_bridge(*args, **kwargs)
+
+    def check_inbound_firewall_policy(self, *args, **kwargs):
+        self._check_exocortex_availability()
+        return self.exocortex.check_inbound_firewall_policy(*args, **kwargs)
+
+    def generate_mtls_contract(self, *args, **kwargs):
+        self._check_exocortex_availability()
+        return self.exocortex.generate_mtls_contract(*args, **kwargs)
+
+    def verify_mtls_handshake(self, *args, **kwargs):
+        self._check_exocortex_availability()
+        return self.exocortex.verify_mtls_handshake(*args, **kwargs)
+
+    def dispatch_fastapi_worker_task(self, *args, **kwargs):
+        self._check_exocortex_availability()
+        return self.exocortex.dispatch_fastapi_worker_task(*args, **kwargs)
+
+    def dispatch_headless_browser_research(self, *args, **kwargs):
+        self._check_exocortex_availability()
+        return self.exocortex.dispatch_headless_browser_research(*args, **kwargs)
+
+    def offload_telemetry_stream(self, *args, **kwargs):
+        self._check_exocortex_availability()
+        return self.exocortex.offload_telemetry_stream(*args, **kwargs)
+
+    def dispatch_docker_sandbox_run(self, *args, **kwargs):
+        self._check_exocortex_availability()
+        return self.exocortex.dispatch_docker_sandbox_run(*args, **kwargs)
+
+    def query_exocortex_llm(self, *args, **kwargs):
+        self._check_exocortex_availability()
+        return self.exocortex.query_exocortex_llm(*args, **kwargs)
+
+    def enforce_exocortex_data_quarantine(self, *args, **kwargs):
+        self._check_exocortex_availability()
+        return self.exocortex.enforce_data_quarantine(*args, **kwargs)
+
+    def check_exocortex_billing_caps(self, *args, **kwargs):
+        self._check_exocortex_availability()
+        return self.exocortex.check_billing_caps(*args, **kwargs)
+
+    def evaluate_exocortex_idle_auto_stop(self, *args, **kwargs):
+        self._check_exocortex_availability()
+        return self.exocortex.evaluate_idle_auto_stop(*args, **kwargs)
+
+    def verify_poco_root_gate(self, *args, **kwargs):
+        self._check_exocortex_availability()
+        return self.exocortex.verify_poco_root_gate(*args, **kwargs)
+
+    def get_exocortex_status(self, *args, **kwargs):
+        self._check_exocortex_availability()
+        return self.exocortex.get_engine_status(*args, **kwargs)
 
 
 # Backward-compatibility alias and singleton instance

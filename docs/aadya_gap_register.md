@@ -49,13 +49,13 @@ This gap register maps every requirement from the governing documents against th
 | **REQ-AADYA-8.7-02** | §8.7: Direct Candor & Adversarial Analysis (CANDOR-0) | **IMPLEMENTED** | `core/aadya_shadow_chamber.py` | Complete in Wave 10. Unvarnished red-team feedback, plan stress-testing for SPOFs and bottlenecks, vulnerability critique, padding removal, and direct connections to OVERLORD AZ-109, CODEACT-X AZ-103, GENESIS-FORGE AZ-090, and OSINT-ARMORY AZ-105. |
 | **REQ-AADYA-8.7-03** | §8.7: Absolute Financial Quarantine in Shadow Chamber | **IMPLEMENTED** | `core/aadya_shadow_chamber.py` | Complete in Wave 10. Non-overridable hard financial air-gap raising `FinancialQuarantineViolationError` across all volatile inputs, directives, and critiques. |
 | **REQ-AADYA-8.7-04** | §8.7: Mandatory Password Gate & OS Safety Floor | **IMPLEMENTED** | `core/aadya_shadow_chamber.py` | Complete in Wave 10. External commands and system modifications staged inside chamber strictly require POCO Master Root Password and single-use cryptographic nonce with prohibition on unlawful network/CCTV intrusion. |
-| **REQ-AADYA-8.8-01** | §8.8: SpiderFoot OSINT Orchestration (SPIDER-WEAVER) | **NOT_IMPLEMENTED** | None. | Missing headless SpiderFoot daemon controller and NEXUS entity streaming. |
-| **REQ-AADYA-8.8-02** | §8.8: Global "God's-Eye" Spatial Radar (OMNI-GAZE) | **NOT_IMPLEMENTED** | None. | Missing public telemetry aggregation (ADS-B, AIS, satellites, weather) and camera fusion. |
-| **REQ-AADYA-8.8-03** | §8.8: Lawful Scope & Password-Gated Execution | **NOT_IMPLEMENTED** | None. | Sweeps restricted to open public telemetry with POCO root password checks. |
-| **REQ-AADYA-8.9-01** | §8.9: Three-Node Split Architecture Contracts | **OPTIONAL_EXTENSION_SEPARATELY_ADMITTED** | None. | Optional cloud workstation extension. Not a mandatory current AADYA dependency; local-first POCO core operates independently without cloud VM. |
-| **REQ-AADYA-8.9-02** | §8.9: Zero-Trust Encrypted Mesh Bridge | **OPTIONAL_EXTENSION_SEPARATELY_ADMITTED** | None. | Optional cloud workstation extension. Not a mandatory current AADYA dependency; local-first POCO core operates independently without cloud VM. |
-| **REQ-AADYA-8.9-03** | §8.9: Autonomous Workstation Offloading | **OPTIONAL_EXTENSION_SEPARATELY_ADMITTED** | None. | Optional cloud workstation extension. Not a mandatory current AADYA dependency; local-first POCO core operates independently without cloud VM. |
-| **REQ-AADYA-8.9-04** | §8.9: Strict Data Quarantine, Billing Caps & Root Gate | **OPTIONAL_EXTENSION_SEPARATELY_ADMITTED** | None. | Optional cloud workstation extension. Not a mandatory current AADYA dependency; local-first POCO core operates independently without cloud VM. |
+| **REQ-AADYA-8.8-01** | §8.8: SpiderFoot OSINT Orchestration (SPIDER-WEAVER) | **IMPLEMENTED** | `core/aadya_panoptes_crown.py` | Complete in Wave 11. Headless SpiderFoot daemon controller, 200+ passive modules (DNS, WHOIS, crt.sh, BGP/ASN, code leaks, breach metadata, 300+ social platforms), NEXUS entity streaming, and HYPERLOOP/SKEPTIC false-positive pruning. |
+| **REQ-AADYA-8.8-02** | §8.8: Global "God's-Eye" Spatial Radar (OMNI-GAZE) | **IMPLEMENTED** | `core/aadya_panoptes_crown.py` | Complete in Wave 11. Multi-layer public spatial telemetry aggregation (ADS-B, AIS, satellite passes, seismic/weather, BGP outages, webcams, OSM Overpass) fused with consented local cameras, LAN topology, beacon radar, and WORLDVIEW-3D TV export. |
+| **REQ-AADYA-8.8-03** | §8.8: Lawful Scope & Password-Gated Execution | **IMPLEMENTED** | `core/aadya_panoptes_crown.py` | Complete in Wave 11. Restricts sweeps strictly to public broadcast telemetry and consented hardware (`LawfulScopeViolationError`). Active sweeps and self-expanding toolchain (REPO-SCOUT, AUTO-INSTALLER, MCP-WEAVER) strictly gated by POCO Master Root Password. |
+| **REQ-AADYA-8.9-01** | §8.9: Three-Node Split Architecture Contracts | **IMPLEMENTED** | `core/aadya_exocortex.py` | Complete in Wave 11. Document-aligned three-node split capability contract: POCO sovereign controller & keystore (<500MB), Fire TV living room display (view-only), and GCP VM personal PC (/home/aadya/vault, Docker sandbox). Local POCO core operates independently. |
+| **REQ-AADYA-8.9-02** | §8.9: Zero-Trust Encrypted Mesh Bridge | **IMPLEMENTED** | `core/aadya_exocortex.py` | Complete in Wave 11. Zero public inbound internet ports on GCP firewall, WireGuard/Tailscale encrypted mesh tunnel contract, mTLS authentication handshake validation, and FastAPI MCP worker brief streaming. |
+| **REQ-AADYA-8.9-03** | §8.9: Autonomous Workstation Offloading | **IMPLEMENTED** | `core/aadya_exocortex.py` | Complete in Wave 11. Headless browser deep research (Playwright/Crawl4AI), 24/7 background telemetry offloading, Docker container sandbox execution for cloned repos, and larger open-weight model contracts. |
+| **REQ-AADYA-8.9-04** | §8.9: Strict Data Quarantine, Billing Caps & Root Gate | **IMPLEMENTED** | `core/aadya_exocortex.py` | Complete in Wave 11. Data quarantine blocking raw biometrics and private notes from cloud VM, CHRONOS billing caps with auto-suspension on breach ($20/mo cap), idle auto-stop guard, and POCO root password gate for cloud infra and code merge. |
 | **REQ-AADYA-AURORA-01** | §15, AZ-001: Living Observatory UI Identity | **NOT_IMPLEMENTED** | Fire TV launcher repo (`aeonix-prism-aurora-launcher`). | Missing AZ-001 identity, warm study territory, horizon seed emblem, and rising-thirds chime. |
 | **REQ-AADYA-AURORA-02** | §15, AZ-001: Workspace View Composition | **NOT_IMPLEMENTED** | Fire TV launcher repo. | Missing role controls, actual status, permitted actions, evidence, and identity settings surfaces. |
 | **REQ-AADYA-AURORA-03** | §13: Truthful State & Missing Telemetry | **NOT_IMPLEMENTED** | Fire TV launcher repo. | Missing UNKNOWN labels for missing telemetry and UNAVAILABLE labels for pending operations. |
@@ -112,10 +112,10 @@ Based on dependency ordering and strict document alignment:
 10. **Wave 10 (COMPLETE): SHADOW-CHAMBER Volatile Workspace**
     - Implemented `core/aadya_shadow_chamber.py`
     - Validated with 30 tests in `tests/test_aadya_wave10_shadow_chamber.py`
-11. **Wave 11 (NEXT): PANOPTES-CROWN & EXOCORTEX Contracts**
-    - Create `core/aadya_panoptes_crown.py`, `core/aadya_exocortex.py`
-    - Create `tests/test_aadya_wave11_panoptes_exocortex.py`
-12. **Wave 12: AADYA Fire TV Workspace**
+11. **Wave 11 (COMPLETE): PANOPTES-CROWN & EXOCORTEX Contracts**
+    - Implemented `core/aadya_panoptes_crown.py` and `core/aadya_exocortex.py`
+    - Validated with 40 tests in `tests/test_aadya_wave11_panoptes_exocortex.py`
+12. **Wave 12 (NEXT): AADYA Fire TV Workspace**
     - Implement AZ-001 in `aeonix-prism-aurora-launcher`
 13. **Wave 13: Controlled First Local Activation Runbook**
     - Create `core/aadya_activation_runbook.py`
