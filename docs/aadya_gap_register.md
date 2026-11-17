@@ -61,6 +61,7 @@ This gap register maps every requirement from the governing documents against th
 | **REQ-AADYA-AURORA-03** | §13: Truthful State & Missing Telemetry | **IMPLEMENTED** | `aether-launcher`: `AadyaWorkspaceStateModel.java`. | UNKNOWN displayed for unverified/missing telemetry, UNAVAILABLE for pending/unimplemented operations. |
 | **REQ-AADYA-AURORA-04** | §14: D-Pad Navigation & Back Restoration | **IMPLEMENTED** | `aether-launcher`: `AadyaWorkspaceStateModel.java`, `ObservatoryController.java`. | Stable D-pad focus states, focus restoration after update/modal dismissal, and Back navigation preservation. |
 | **REQ-AADYA-AURORA-05** | §4, §16B: TV Security Invariant: No Protected Approve | **IMPLEMENTED** | `aether-launcher`: `AadyaWorkspaceStateModel.java`, `view_workspace_aadya.xml`. | Enforces TV read/inspect/deny/pause-only invariant. TV client offers NO protected approve action; operators are strictly directed to POCO sovereign device. |
+| **REQ-AADYA-8.10-01** | §8.10, Stage 15: Controlled First Local Activation Runbook | **IMPLEMENTED** | `core/aadya_activation_runbook.py` | Complete in Wave 13. Phased 7-stage runbook generator (pre-flight, service startup, health verification, voice smoke, TV surface readiness, POCO escalation check, rollback point), mandatory digest-bound operator approval gates, absolute financial air-gap, privacy quarantine, single-speaker voice mutex, audit-chain continuity, RAM guard monitoring, and dry-run execution boundary without real activation. |
 
 ---
 
@@ -118,6 +119,7 @@ Based on dependency ordering and strict document alignment:
 12. **Wave 12 (COMPLETE): AADYA Fire TV Workspace**
     - Implemented AZ-001 in `aeonix-prism-aurora-launcher` (`AadyaIdentityManifest.java`, `AadyaWorkspaceStateModel.java`, `view_workspace_aadya.xml`, `ObservatoryController.java`)
     - Validated with 24 tests in `AadyaWorkspaceTest.java` (355/355 launcher tests passing)
-13. **Wave 13 (NEXT): Controlled First Local Activation Runbook**
-    - Create `core/aadya_activation_runbook.py`
-    - Create `tests/test_aadya_wave13_activation_runbook.py`
+13. **Wave 13 (COMPLETE): Controlled First Local Activation Runbook**
+    - Implemented `core/aadya_activation_runbook.py`
+    - Validated with 24 tests in `tests/test_aadya_wave13_activation_runbook.py`
+14. **Wave 14 (NEXT): Controlled Local Activation Operational Execution (Operator-Initiated)**

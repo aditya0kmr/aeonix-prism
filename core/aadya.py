@@ -221,6 +221,9 @@ class AadyaCrownZero:
         self.exocortex = None
         self.exocortex_initialization_status = "PENDING"
         self.exocortex_initialization_error = None
+        self.activation_runbook = None
+        self.activation_runbook_initialization_status = "PENDING"
+        self.activation_runbook_initialization_error = None
         self._ensure_aadya_tables()
 
     def _ensure_aadya_tables(self) -> None:
@@ -1009,6 +1012,27 @@ class AadyaCrownZero:
                     )
                 except Exception:
                     pass
+
+            try:
+                from core.aadya_activation_runbook import AadyaActivationRunbookEngine
+                self.activation_runbook = AadyaActivationRunbookEngine(db_path=self.db_path, parent_crown_zero=self)
+                self.activation_runbook_initialization_status = self.activation_runbook.initialization_status
+                self.activation_runbook_initialization_error = self.activation_runbook.init_error
+            except Exception as are:
+                self.activation_runbook = None
+                self.activation_runbook_initialization_status = "INITIALIZATION_FAILED"
+                self.activation_runbook_initialization_error = str(are)
+                try:
+                    log_audit_event(
+                        actor="AZ-001_AADYA",
+                        action="ACTIVATION_RUNBOOK_INITIALIZATION_FAILED",
+                        target="aadya_activation_runbook",
+                        result="DEGRADED",
+                        details={"error": str(are)},
+                        db_path=self.db_path
+                    )
+                except Exception:
+                    pass
         except Exception as e:
             self.is_initialized = False
             self.initialization_status = "INITIALIZATION_FAILED"
@@ -1110,6 +1134,9 @@ class AadyaCrownZero:
             self.exocortex = None
             self.exocortex_initialization_status = "INITIALIZATION_FAILED"
             self.exocortex_initialization_error = str(e)
+            self.activation_runbook = None
+            self.activation_runbook_initialization_status = "INITIALIZATION_FAILED"
+            self.activation_runbook_initialization_error = str(e)
             # Fallback to stderr for persistent local log capture
             import sys
             sys.stderr.write(f"[AADYA_INIT_DEGRADED] Database initialization failed: {e}\n")
@@ -1386,6 +1413,14 @@ class AadyaCrownZero:
         if not self.exocortex or self.exocortex_initialization_status != "INITIALIZED":
             raise RuntimeError(
                 f"AADYA EXOCORTEX Engine is unavailable (status: {self.exocortex_initialization_status}, error: {self.exocortex_initialization_error})"
+            )
+
+    def _check_activation_runbook_availability(self) -> None:
+        """Validates database and activation runbook engine state; raises explicit RuntimeError if unavailable."""
+        self._check_db_health()
+        if not self.activation_runbook or self.activation_runbook_initialization_status != "INITIALIZED":
+            raise RuntimeError(
+                f"AADYA Activation Runbook Engine is unavailable (status: {self.activation_runbook_initialization_status}, error: {self.activation_runbook_initialization_error})"
             )
 
     # -------------------------------------------------------------------------
@@ -3541,6 +3576,30 @@ class AadyaCrownZero:
     def get_exocortex_status(self, *args, **kwargs):
         self._check_exocortex_availability()
         return self.exocortex.get_engine_status(*args, **kwargs)
+
+    # -------------------------------------------------------------------------
+    # Wave 13 Activation Runbook Engine Delegations
+    # -------------------------------------------------------------------------
+
+    def generate_activation_runbook(self, *args, **kwargs):
+        self._check_activation_runbook_availability()
+        return self.activation_runbook.generate_full_runbook(*args, **kwargs)
+
+    def validate_activation_phase_preconditions(self, *args, **kwargs):
+        self._check_activation_runbook_availability()
+        return self.activation_runbook.validate_phase_preconditions(*args, **kwargs)
+
+    def generate_activation_phase_plan(self, *args, **kwargs):
+        self._check_activation_runbook_availability()
+        return self.activation_runbook.generate_phase_plan(*args, **kwargs)
+
+    def approve_activation_phase(self, *args, **kwargs):
+        self._check_activation_runbook_availability()
+        return self.activation_runbook.approve_phase(*args, **kwargs)
+
+    def check_activation_safety_invariants(self, *args, **kwargs):
+        self._check_activation_runbook_availability()
+        return self.activation_runbook.check_safety_invariants(*args, **kwargs)
 
 
 # Backward-compatibility alias and singleton instance
