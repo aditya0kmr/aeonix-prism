@@ -26,7 +26,7 @@ This gap register maps every requirement from the governing documents against th
 |---|---|---|---|---|
 | **REQ-AADYA-WAVE0** | Wave 0: Canonical Specification & Gap Register | **IMPLEMENTED** | `docs/aadya_prime_specification.md`, `docs/aadya_gap_register.md`. | Complete requirement matrix and codebase audit created. |
 | **REQ-AADYA-8.1-01** | §8.1: Three-Tier Memory & Overnight Dreaming | **IMPLEMENTED** | `core/aadya_memory_tiers.py`, `core/aadya_consolidation.py`, `tests/test_aadya_wave1_memory.py`. | Fully implemented with Ephemeral TTL/clear, Active Working transitions, Core Identity, and idempotent overnight consolidation. |
-| **REQ-AADYA-8.1-02** | §8.1: Future Radar v2 Adaptive Back-Planning | **PARTIALLY_IMPLEMENTED** | `core/aadya.py` manages static `aadya_goals` and `aadya_routines`. | Missing dynamic reverse-planning of syllabi/deadlines into daily micro-targets, automatic schedule shift rebalancing, and <50ms briefing pre-computation. |
+| **REQ-AADYA-8.1-02** | §8.1: Future Radar v2 Adaptive Back-Planning | **IMPLEMENTED** | `core/aadya_future_radar_v2.py`, `tests/test_aadya_wave2_future_radar.py`. | Fully implemented with syllabus/milestone reverse-engineering, daily micro-targets, shift rebalancing, CHRONOS/KAIROS contracts, and sub-50ms briefing pre-computation. |
 | **REQ-AADYA-8.1-03** | §8.1: Context-Aware Focus & Notification Shield | **NOT_IMPLEMENTED** | `core/aadya.py` checks basic execution, but no notification shielding. | Missing focus detection (deep study, late-night Termux), NUNTIA/SYMBIOTE batch digest triage, and fatigue guard check-ins. |
 | **REQ-AADYA-8.1-04** | §8.1: Decision Shadowing & Opportunity Synthesis | **NOT_IMPLEMENTED** | None. | Missing pre-mortem engine against HISTORIAN precedents, schedule collision checks, fatigue mistake risk detection, and risk registers. |
 | **REQ-AADYA-8.1-05** | §8.1: Adaptive Voice & Cognitive Registers | **PARTIALLY_IMPLEMENTED** | `core/aadya_voice.py` handles Piper TTS synthesis and intent matching. | Missing context-dependent register switching (Coding, Revision, Living-Room TV), Socratic transforms, and ECHO preference learning. |
@@ -76,10 +76,11 @@ Based on dependency ordering and strict document alignment:
    - Created `core/aadya_consolidation.py`
    - Created `tests/test_aadya_wave1_memory.py`
    - Integrated with `core/aadya.py`
-2. **Wave 2 (ACTIVE): Future Radar v2 Adaptive Back-Planning**
-   - Create `core/aadya_future_radar_v2.py`
-   - Create `tests/test_aadya_wave2_future_radar.py`
-3. **Wave 3: Context-Aware Focus & Notification Shield**
+2. **Wave 2 (COMPLETE): Future Radar v2 Adaptive Back-Planning**
+   - Created `core/aadya_future_radar_v2.py`
+   - Created `tests/test_aadya_wave2_future_radar.py`
+   - Integrated with `core/aadya.py`
+3. **Wave 3 (ACTIVE): Context-Aware Focus & Notification Shield**
    - Create `core/aadya_focus_shield.py`
    - Create `tests/test_aadya_wave3_focus_shield.py`
 4. **Wave 4: Decision Shadowing & Opportunity Synthesis**

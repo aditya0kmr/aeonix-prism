@@ -173,6 +173,9 @@ class AadyaCrownZero:
         self.consolidation = None
         self.consolidation_initialization_status = "PENDING"
         self.consolidation_initialization_error = None
+        self.future_radar_v2 = None
+        self.future_radar_v2_initialization_status = "PENDING"
+        self.future_radar_v2_initialization_error = None
         self._ensure_aadya_tables()
 
     def _ensure_aadya_tables(self) -> None:
@@ -625,6 +628,27 @@ class AadyaCrownZero:
                     )
                 except Exception:
                     pass
+
+            try:
+                from core.aadya_future_radar_v2 import AadyaFutureRadarV2
+                self.future_radar_v2 = AadyaFutureRadarV2(db_path=self.db_path, aadya_core=self)
+                self.future_radar_v2_initialization_status = "INITIALIZED"
+                self.future_radar_v2_initialization_error = None
+            except Exception as fre:
+                self.future_radar_v2 = None
+                self.future_radar_v2_initialization_status = "INITIALIZATION_FAILED"
+                self.future_radar_v2_initialization_error = str(fre)
+                try:
+                    log_audit_event(
+                        actor="AZ-001_AADYA",
+                        action="FUTURE_RADAR_V2_INITIALIZATION_FAILED",
+                        target="aadya_future_radar_v2",
+                        result="DEGRADED",
+                        details={"error": str(fre)},
+                        db_path=self.db_path
+                    )
+                except Exception:
+                    pass
         except Exception as e:
             self.is_initialized = False
             self.initialization_status = "INITIALIZATION_FAILED"
@@ -678,6 +702,9 @@ class AadyaCrownZero:
             self.consolidation = None
             self.consolidation_initialization_status = "INITIALIZATION_FAILED"
             self.consolidation_initialization_error = str(e)
+            self.future_radar_v2 = None
+            self.future_radar_v2_initialization_status = "INITIALIZATION_FAILED"
+            self.future_radar_v2_initialization_error = str(e)
             # Fallback to stderr for persistent local log capture
             import sys
             sys.stderr.write(f"[AADYA_INIT_DEGRADED] Database initialization failed: {e}\n")
@@ -826,6 +853,14 @@ class AadyaCrownZero:
         if not self.consolidation or self.consolidation_initialization_status != "INITIALIZED":
             raise RuntimeError(
                 f"AADYA Consolidation Engine is unavailable (status: {self.consolidation_initialization_status}, error: {self.consolidation_initialization_error})"
+            )
+
+    def _check_future_radar_v2_availability(self) -> None:
+        """Validates database and Future Radar v2 engine state; raises explicit RuntimeError if unavailable."""
+        self._check_db_health()
+        if not self.future_radar_v2 or self.future_radar_v2_initialization_status != "INITIALIZED":
+            raise RuntimeError(
+                f"AADYA Future Radar v2 is unavailable (status: {self.future_radar_v2_initialization_status}, error: {self.future_radar_v2_initialization_error})"
             )
 
     # -------------------------------------------------------------------------
@@ -2269,6 +2304,41 @@ class AadyaCrownZero:
     def get_latest_consolidation_report(self, *args, **kwargs):
         self._check_consolidation_availability()
         return self.consolidation.get_latest_consolidation_report(*args, **kwargs)
+
+    # -------------------------------------------------------------------------
+    # WAVE 2: FUTURE RADAR V2 ADAPTIVE BACK-PLANNING
+    # -------------------------------------------------------------------------
+    def ingest_deadline(self, *args, **kwargs):
+        self._check_future_radar_v2_availability()
+        return self.future_radar_v2.ingest_deadline(*args, **kwargs)
+
+    def generate_reverse_plan(self, *args, **kwargs):
+        self._check_future_radar_v2_availability()
+        return self.future_radar_v2.generate_reverse_plan(*args, **kwargs)
+
+    def rebalance_schedule(self, *args, **kwargs):
+        self._check_future_radar_v2_availability()
+        return self.future_radar_v2.rebalance_schedule(*args, **kwargs)
+
+    def complete_micro_target(self, *args, **kwargs):
+        self._check_future_radar_v2_availability()
+        return self.future_radar_v2.complete_micro_target(*args, **kwargs)
+
+    def list_micro_targets(self, *args, **kwargs):
+        self._check_future_radar_v2_availability()
+        return self.future_radar_v2.list_micro_targets(*args, **kwargs)
+
+    def generate_radar_briefing_payload(self, *args, **kwargs):
+        self._check_future_radar_v2_availability()
+        return self.future_radar_v2.generate_briefing_payload(*args, **kwargs)
+
+    def get_chronos_integration_status(self, *args, **kwargs):
+        self._check_future_radar_v2_availability()
+        return self.future_radar_v2.get_chronos_integration_status(*args, **kwargs)
+
+    def calculate_kairos_focus_windows(self, *args, **kwargs):
+        self._check_future_radar_v2_availability()
+        return self.future_radar_v2.calculate_kairos_focus_windows(*args, **kwargs)
 
 
 # Backward-compatibility alias and singleton instance
