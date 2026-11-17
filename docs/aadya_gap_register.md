@@ -29,7 +29,7 @@ This gap register maps every requirement from the governing documents against th
 | **REQ-AADYA-8.1-02** | §8.1: Future Radar v2 Adaptive Back-Planning | **IMPLEMENTED** | `core/aadya_future_radar_v2.py`, `tests/test_aadya_wave2_future_radar.py`. | Fully implemented with syllabus/milestone reverse-engineering, daily micro-targets, shift rebalancing, CHRONOS/KAIROS contracts, and sub-50ms briefing pre-computation. |
 | **REQ-AADYA-8.1-03** | §8.1: Context-Aware Focus & Notification Shield | **IMPLEMENTED** | `core/aadya_focus_shield.py`, `tests/test_aadya_wave3_focus_shield.py`. | Fully implemented with focus detection (deep study, late-night Termux, explicit), NUNTIA AZ-043 triage, SYMBIOTE AZ-096 telemetry, calm batch digest, fatigue check-ins, and ECHO corrections. |
 | **REQ-AADYA-8.1-04** | §8.1: Decision Shadowing & Opportunity Synthesis | **IMPLEMENTED** | `core/aadya_decision_shadowing.py`, `tests/test_aadya_wave4_decision_shadowing.py`. | Fully implemented with decision intake across 4 domains, cross-linking to projects/research/cases/workflows/deadlines/targets, pre-mortem analysis, HISTORIAN AZ-029 precedent retrieval, schedule collision detection, fatigue-induced mistake risk detection, suspicious-link quarantine, and risk registers. |
-| **REQ-AADYA-8.1-05** | §8.1: Adaptive Voice & Cognitive Registers | **PARTIALLY_IMPLEMENTED** | `core/aadya_voice.py` handles Piper TTS synthesis and intent matching. | Missing context-dependent register switching (Coding, Revision, Living-Room TV), Socratic transforms, and ECHO preference learning. |
+| **REQ-AADYA-8.1-05** | §8.1: Adaptive Voice & Cognitive Registers | **IMPLEMENTED** | `core/aadya_voice_registers.py`, `core/aadya_voice.py`, `tests/test_aadya_wave5_voice_registers.py`. | Fully implemented with dynamic register selection across CODING_TROUBLESHOOTING, EXAM_REVISION, LIVING_ROOM_FIRE_TV, and DEFAULT_FALLBACK, factual content & evidence link preservation, TV-safe constraint enforcement, bounded length, single-response ownership, VOX AZ-067 transport integration, and ECHO AZ-021 preference learning. |
 | **REQ-AADYA-8.2-01** | §8.2: Air-Gapped Local Vault (Lane L Only) | **IMPLEMENTED** | `core/aadya_context.py` (`sanitize_for_tv_export`), `core/db.py`. | Local-first verified; must be enforced across all new v2.0–v5.0 engines. |
 | **REQ-AADYA-8.2-02** | §8.2: Transparent Provenance Receipts | **IMPLEMENTED** | `core/aadya.py`, `core/db.py` (`log_audit_event`, `verify_audit_chain`). | Provenance tags recorded; all mutations carry SHA-256 digests. |
 | **REQ-AADYA-8.2-03** | §8.2: Financial Quarantine & Sentinel Subordination | **IMPLEMENTED** | `core/aadya.py` (`FinancialActionType`, `FinancialQuarantineViolationError`). | All 10 financial enums and heuristic patterns permanently blocked. |
@@ -88,10 +88,11 @@ Based on dependency ordering and strict document alignment:
    - Created `core/aadya_decision_shadowing.py`
    - Created `tests/test_aadya_wave4_decision_shadowing.py`
    - Integrated with `core/aadya.py`
-5. **Wave 5 (NEXT): Adaptive Voice Cognitive Registers**
-   - Create `core/aadya_voice_registers.py`
-   - Create `tests/test_aadya_wave5_voice_registers.py`
-6. **Wave 6: Sovereign Password-Commit Protocol**
+5. **Wave 5 (COMPLETE): Adaptive Voice Cognitive Registers**
+   - Created `core/aadya_voice_registers.py`
+   - Created `tests/test_aadya_wave5_voice_registers.py`
+   - Integrated with `core/aadya_voice.py` and `core/aadya.py`
+6. **Wave 6 (NEXT): Sovereign Password-Commit Protocol**
    - Create `core/aadya_sovereign.py`
    - Create `tests/test_aadya_wave6_sovereign.py`
 7. **Wave 7: Living Soul File & Ambient Vigil**

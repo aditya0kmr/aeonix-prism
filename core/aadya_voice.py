@@ -132,6 +132,12 @@ class AadyaVoiceEngine:
         self.init_error = None
         self._voice_lock = threading.Lock()
         self._recent_context: deque = deque(maxlen=MAX_RECENT_CONTEXT_TURNS)
+        self.registers_engine = None
+        try:
+            from core.aadya_voice_registers import AadyaVoiceRegistersEngine
+            self.registers_engine = AadyaVoiceRegistersEngine(db_path=self.db_path, aadya_core=self.parent)
+        except Exception:
+            pass
         self._ensure_voice_tables()
 
     def _ensure_voice_tables(self) -> None:
@@ -645,3 +651,54 @@ class AadyaVoiceEngine:
             }
             for r in rows
         ]
+
+    # -------------------------------------------------------------------------
+    # WAVE 5: ADAPTIVE VOICE COGNITIVE REGISTERS
+    # -------------------------------------------------------------------------
+    def select_register(self, runtime_context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        self._check_voice_health()
+        if not self.registers_engine:
+            from core.aadya_voice_registers import AadyaVoiceRegistersEngine
+            self.registers_engine = AadyaVoiceRegistersEngine(db_path=self.db_path, aadya_core=self.parent)
+        return self.registers_engine.select_register(runtime_context)
+
+    def transform_response(
+        self,
+        raw_text: str,
+        register: Any,
+        surface: str = "POCO",
+        evidence_links: Optional[List[str]] = None
+    ) -> Dict[str, Any]:
+        self._check_voice_health()
+        if not self.registers_engine:
+            from core.aadya_voice_registers import AadyaVoiceRegistersEngine
+            self.registers_engine = AadyaVoiceRegistersEngine(db_path=self.db_path, aadya_core=self.parent)
+        return self.registers_engine.transform_response(raw_text, register, surface=surface, evidence_links=evidence_links)
+
+    def record_echo_voice_preference(self, *args, **kwargs) -> Dict[str, Any]:
+        self._check_voice_health()
+        if not self.registers_engine:
+            from core.aadya_voice_registers import AadyaVoiceRegistersEngine
+            self.registers_engine = AadyaVoiceRegistersEngine(db_path=self.db_path, aadya_core=self.parent)
+        return self.registers_engine.record_echo_voice_preference(*args, **kwargs)
+
+    def get_active_preference_matrix(self) -> Dict[str, Any]:
+        self._check_voice_health()
+        if not self.registers_engine:
+            from core.aadya_voice_registers import AadyaVoiceRegistersEngine
+            self.registers_engine = AadyaVoiceRegistersEngine(db_path=self.db_path, aadya_core=self.parent)
+        return self.registers_engine.get_active_preference_matrix()
+
+    def get_vox_integration_status(self) -> Dict[str, Any]:
+        self._check_voice_health()
+        if not self.registers_engine:
+            from core.aadya_voice_registers import AadyaVoiceRegistersEngine
+            self.registers_engine = AadyaVoiceRegistersEngine(db_path=self.db_path, aadya_core=self.parent)
+        return self.registers_engine.get_vox_integration_status()
+
+    def get_echo_integration_status(self) -> Dict[str, Any]:
+        self._check_voice_health()
+        if not self.registers_engine:
+            from core.aadya_voice_registers import AadyaVoiceRegistersEngine
+            self.registers_engine = AadyaVoiceRegistersEngine(db_path=self.db_path, aadya_core=self.parent)
+        return self.registers_engine.get_echo_integration_status()

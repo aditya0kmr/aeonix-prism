@@ -182,6 +182,9 @@ class AadyaCrownZero:
         self.decision_shadowing = None
         self.decision_shadowing_initialization_status = "PENDING"
         self.decision_shadowing_initialization_error = None
+        self.voice_registers = None
+        self.voice_registers_initialization_status = "PENDING"
+        self.voice_registers_initialization_error = None
         self._ensure_aadya_tables()
 
     def _ensure_aadya_tables(self) -> None:
@@ -697,6 +700,27 @@ class AadyaCrownZero:
                     )
                 except Exception:
                     pass
+
+            try:
+                from core.aadya_voice_registers import AadyaVoiceRegistersEngine
+                self.voice_registers = AadyaVoiceRegistersEngine(db_path=self.db_path, aadya_core=self)
+                self.voice_registers_initialization_status = "INITIALIZED"
+                self.voice_registers_initialization_error = None
+            except Exception as vre:
+                self.voice_registers = None
+                self.voice_registers_initialization_status = "INITIALIZATION_FAILED"
+                self.voice_registers_initialization_error = str(vre)
+                try:
+                    log_audit_event(
+                        actor="AZ-001_AADYA",
+                        action="VOICE_REGISTERS_INITIALIZATION_FAILED",
+                        target="aadya_voice_registers",
+                        result="DEGRADED",
+                        details={"error": str(vre)},
+                        db_path=self.db_path
+                    )
+                except Exception:
+                    pass
         except Exception as e:
             self.is_initialized = False
             self.initialization_status = "INITIALIZATION_FAILED"
@@ -759,6 +783,9 @@ class AadyaCrownZero:
             self.decision_shadowing = None
             self.decision_shadowing_initialization_status = "INITIALIZATION_FAILED"
             self.decision_shadowing_initialization_error = str(e)
+            self.voice_registers = None
+            self.voice_registers_initialization_status = "INITIALIZATION_FAILED"
+            self.voice_registers_initialization_error = str(e)
             # Fallback to stderr for persistent local log capture
             import sys
             sys.stderr.write(f"[AADYA_INIT_DEGRADED] Database initialization failed: {e}\n")
@@ -931,6 +958,14 @@ class AadyaCrownZero:
         if not self.decision_shadowing or self.decision_shadowing_initialization_status != "INITIALIZED":
             raise RuntimeError(
                 f"AADYA Decision Shadowing is unavailable (status: {self.decision_shadowing_initialization_status}, error: {self.decision_shadowing_initialization_error})"
+            )
+
+    def _check_voice_registers_availability(self) -> None:
+        """Validates database and Voice Registers engine state; raises explicit RuntimeError if unavailable."""
+        self._check_db_health()
+        if not self.voice_registers or self.voice_registers_initialization_status != "INITIALIZED":
+            raise RuntimeError(
+                f"AADYA Voice Registers is unavailable (status: {self.voice_registers_initialization_status}, error: {self.voice_registers_initialization_error})"
             )
 
     # -------------------------------------------------------------------------
@@ -2491,6 +2526,33 @@ class AadyaCrownZero:
     def sanitize_decision_shadowing_for_tv_export(self, *args, **kwargs):
         self._check_decision_shadowing_availability()
         return self.decision_shadowing.sanitize_for_tv_export(*args, **kwargs)
+
+    # -------------------------------------------------------------------------
+    # WAVE 5: ADAPTIVE VOICE COGNITIVE REGISTERS
+    # -------------------------------------------------------------------------
+    def select_voice_register(self, *args, **kwargs):
+        self._check_voice_registers_availability()
+        return self.voice_registers.select_register(*args, **kwargs)
+
+    def transform_voice_response(self, *args, **kwargs):
+        self._check_voice_registers_availability()
+        return self.voice_registers.transform_response(*args, **kwargs)
+
+    def record_echo_voice_preference(self, *args, **kwargs):
+        self._check_voice_registers_availability()
+        return self.voice_registers.record_echo_voice_preference(*args, **kwargs)
+
+    def get_active_voice_preference_matrix(self, *args, **kwargs):
+        self._check_voice_registers_availability()
+        return self.voice_registers.get_active_preference_matrix(*args, **kwargs)
+
+    def get_vox_integration_status(self, *args, **kwargs):
+        self._check_voice_registers_availability()
+        return self.voice_registers.get_vox_integration_status(*args, **kwargs)
+
+    def get_echo_voice_integration_status(self, *args, **kwargs):
+        self._check_voice_registers_availability()
+        return self.voice_registers.get_echo_integration_status(*args, **kwargs)
 
 
 # Backward-compatibility alias and singleton instance
