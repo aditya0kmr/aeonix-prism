@@ -167,6 +167,12 @@ class AadyaCrownZero:
         self.execution = None
         self.execution_initialization_status = "PENDING"
         self.execution_initialization_error = None
+        self.memory_tiers = None
+        self.memory_tiers_initialization_status = "PENDING"
+        self.memory_tiers_initialization_error = None
+        self.consolidation = None
+        self.consolidation_initialization_status = "PENDING"
+        self.consolidation_initialization_error = None
         self._ensure_aadya_tables()
 
     def _ensure_aadya_tables(self) -> None:
@@ -575,6 +581,50 @@ class AadyaCrownZero:
                     )
                 except Exception:
                     pass
+
+            try:
+                from core.aadya_memory_tiers import AadyaMemoryTiersEngine
+                self.memory_tiers = AadyaMemoryTiersEngine(db_path=self.db_path, aadya_core=self)
+                self.memory_tiers_initialization_status = "INITIALIZED"
+                self.memory_tiers_initialization_error = None
+            except Exception as mte:
+                self.memory_tiers = None
+                self.memory_tiers_initialization_status = "INITIALIZATION_FAILED"
+                self.memory_tiers_initialization_error = str(mte)
+                try:
+                    log_audit_event(
+                        actor="AZ-001_AADYA",
+                        action="MEMORY_TIERS_ENGINE_INITIALIZATION_FAILED",
+                        target="aadya_memory_tiers_engine",
+                        result="DEGRADED",
+                        details={"error": str(mte)},
+                        db_path=self.db_path
+                    )
+                except Exception:
+                    pass
+
+            try:
+                from core.aadya_consolidation import AadyaConsolidationEngine
+                self.consolidation = AadyaConsolidationEngine(
+                    db_path=self.db_path, aadya_core=self, memory_tiers_engine=self.memory_tiers
+                )
+                self.consolidation_initialization_status = "INITIALIZED"
+                self.consolidation_initialization_error = None
+            except Exception as cne:
+                self.consolidation = None
+                self.consolidation_initialization_status = "INITIALIZATION_FAILED"
+                self.consolidation_initialization_error = str(cne)
+                try:
+                    log_audit_event(
+                        actor="AZ-001_AADYA",
+                        action="CONSOLIDATION_ENGINE_INITIALIZATION_FAILED",
+                        target="aadya_consolidation_engine",
+                        result="DEGRADED",
+                        details={"error": str(cne)},
+                        db_path=self.db_path
+                    )
+                except Exception:
+                    pass
         except Exception as e:
             self.is_initialized = False
             self.initialization_status = "INITIALIZATION_FAILED"
@@ -622,6 +672,12 @@ class AadyaCrownZero:
             self.execution = None
             self.execution_initialization_status = "INITIALIZATION_FAILED"
             self.execution_initialization_error = str(e)
+            self.memory_tiers = None
+            self.memory_tiers_initialization_status = "INITIALIZATION_FAILED"
+            self.memory_tiers_initialization_error = str(e)
+            self.consolidation = None
+            self.consolidation_initialization_status = "INITIALIZATION_FAILED"
+            self.consolidation_initialization_error = str(e)
             # Fallback to stderr for persistent local log capture
             import sys
             sys.stderr.write(f"[AADYA_INIT_DEGRADED] Database initialization failed: {e}\n")
@@ -754,6 +810,22 @@ class AadyaCrownZero:
         if not self.execution or self.execution_initialization_status != "INITIALIZED":
             raise RuntimeError(
                 f"AADYA Execution Engine is unavailable (status: {self.execution_initialization_status}, error: {self.execution_initialization_error})"
+            )
+
+    def _check_memory_tiers_availability(self) -> None:
+        """Validates database and memory tiers engine state; raises explicit RuntimeError if unavailable."""
+        self._check_db_health()
+        if not self.memory_tiers or self.memory_tiers_initialization_status != "INITIALIZED":
+            raise RuntimeError(
+                f"AADYA Memory Tiers Engine is unavailable (status: {self.memory_tiers_initialization_status}, error: {self.memory_tiers_initialization_error})"
+            )
+
+    def _check_consolidation_availability(self) -> None:
+        """Validates database and consolidation engine state; raises explicit RuntimeError if unavailable."""
+        self._check_db_health()
+        if not self.consolidation or self.consolidation_initialization_status != "INITIALIZED":
+            raise RuntimeError(
+                f"AADYA Consolidation Engine is unavailable (status: {self.consolidation_initialization_status}, error: {self.consolidation_initialization_error})"
             )
 
     # -------------------------------------------------------------------------
@@ -2138,6 +2210,65 @@ class AadyaCrownZero:
     def execute_activation_execution_rollback_dry_run(self, *args, **kwargs):
         self._check_execution_availability()
         return self.execution.execute_controlled_rollback_dry_run(*args, **kwargs)
+
+    # -------------------------------------------------------------------------
+    # WAVE 1: THREE-TIER MEMORY & OVERNIGHT CONSOLIDATION
+    # -------------------------------------------------------------------------
+    def write_ephemeral(self, *args, **kwargs):
+        self._check_memory_tiers_availability()
+        return self.memory_tiers.write_ephemeral(*args, **kwargs)
+
+    def get_ephemeral(self, *args, **kwargs):
+        self._check_memory_tiers_availability()
+        return self.memory_tiers.get_ephemeral(*args, **kwargs)
+
+    def clear_ephemeral(self, *args, **kwargs):
+        self._check_memory_tiers_availability()
+        return self.memory_tiers.clear_ephemeral(*args, **kwargs)
+
+    def write_active_working(self, *args, **kwargs):
+        self._check_memory_tiers_availability()
+        return self.memory_tiers.write_active_working(*args, **kwargs)
+
+    def transition_active_working(self, *args, **kwargs):
+        self._check_memory_tiers_availability()
+        return self.memory_tiers.transition_active_working(*args, **kwargs)
+
+    def list_active_working(self, *args, **kwargs):
+        self._check_memory_tiers_availability()
+        return self.memory_tiers.list_active_working(*args, **kwargs)
+
+    def write_consolidated_identity(self, *args, **kwargs):
+        self._check_memory_tiers_availability()
+        return self.memory_tiers.write_consolidated_identity(*args, **kwargs)
+
+    def list_consolidated_identity(self, *args, **kwargs):
+        self._check_memory_tiers_availability()
+        return self.memory_tiers.list_consolidated_identity(*args, **kwargs)
+
+    def get_memory_tiers_status(self, *args, **kwargs):
+        self._check_memory_tiers_availability()
+        return self.memory_tiers.get_memory_status(*args, **kwargs)
+
+    def sanitize_memory_tiers_for_tv_export(self, *args, **kwargs):
+        self._check_memory_tiers_availability()
+        return self.memory_tiers.sanitize_for_tv_export(*args, **kwargs)
+
+    def record_cognitive_observation(self, *args, **kwargs):
+        self._check_consolidation_availability()
+        return self.consolidation.record_cognitive_observation(*args, **kwargs)
+
+    def detect_cognitive_fatigue_patterns(self, *args, **kwargs):
+        self._check_consolidation_availability()
+        return self.consolidation.detect_cognitive_fatigue_patterns(*args, **kwargs)
+
+    def execute_overnight_consolidation(self, *args, **kwargs):
+        self._check_consolidation_availability()
+        return self.consolidation.execute_overnight_consolidation(*args, **kwargs)
+
+    def get_latest_consolidation_report(self, *args, **kwargs):
+        self._check_consolidation_availability()
+        return self.consolidation.get_latest_consolidation_report(*args, **kwargs)
 
 
 # Backward-compatibility alias and singleton instance

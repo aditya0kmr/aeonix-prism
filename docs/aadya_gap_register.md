@@ -1,0 +1,113 @@
+# AADYA PRIME (AZ-001) Gap Register & Repository Audit
+
+**Document Version:** 1.0.0  
+**Audit Date:** 17 November 2026  
+**Governing Canon:**  
+- `Agents-That-Are-Important-1.pdf` (Sections 1–8)  
+- `PRISM_AURORA_Living_Observatory_Blueprint.pdf` / `.docx` (Sections 1–17)  
+**Target Repository:** `https://github.com/aditya0kmr/aeonix-prism` (`feature/p1-2-piper-voice-loop`)  
+**Fire TV Repository:** `https://github.com/aditya0kmr/aeonix-prism-aurora-launcher` (`main`)  
+
+---
+
+## 1. Executive Audit Summary
+
+The repository currently implements AADYA Stage 1 through Stage 15 (220 passing tests), providing the bedrock for Crown-0 identity, financial quarantine, database auditing, basic context storage, mission management, readiness certification, and deployment orchestration.
+
+However, the advanced AADYA PRIME v2.0 through v5.0 capabilities, Crown-0 fleet rewiring, biometric identity locks, volatile memory sandboxes, and the PRISM AURORA Living Observatory TV workspace have not yet been built.
+
+This gap register maps every requirement from the governing documents against the actual code in the repository.
+
+---
+
+## 2. Requirement Compliance & Gap Analysis Matrix
+
+| Requirement ID | Canonical Section & Title | Status | Actual Code Location / Evidence | Document Gap / Missing Implementation |
+|---|---|---|---|---|
+| **REQ-AADYA-WAVE0** | Wave 0: Canonical Specification & Gap Register | **IMPLEMENTED** | `docs/aadya_prime_specification.md`, `docs/aadya_gap_register.md`. | Complete requirement matrix and codebase audit created. |
+| **REQ-AADYA-8.1-01** | §8.1: Three-Tier Memory & Overnight Dreaming | **IMPLEMENTED** | `core/aadya_memory_tiers.py`, `core/aadya_consolidation.py`, `tests/test_aadya_wave1_memory.py`. | Fully implemented with Ephemeral TTL/clear, Active Working transitions, Core Identity, and idempotent overnight consolidation. |
+| **REQ-AADYA-8.1-02** | §8.1: Future Radar v2 Adaptive Back-Planning | **PARTIALLY_IMPLEMENTED** | `core/aadya.py` manages static `aadya_goals` and `aadya_routines`. | Missing dynamic reverse-planning of syllabi/deadlines into daily micro-targets, automatic schedule shift rebalancing, and <50ms briefing pre-computation. |
+| **REQ-AADYA-8.1-03** | §8.1: Context-Aware Focus & Notification Shield | **NOT_IMPLEMENTED** | `core/aadya.py` checks basic execution, but no notification shielding. | Missing focus detection (deep study, late-night Termux), NUNTIA/SYMBIOTE batch digest triage, and fatigue guard check-ins. |
+| **REQ-AADYA-8.1-04** | §8.1: Decision Shadowing & Opportunity Synthesis | **NOT_IMPLEMENTED** | None. | Missing pre-mortem engine against HISTORIAN precedents, schedule collision checks, fatigue mistake risk detection, and risk registers. |
+| **REQ-AADYA-8.1-05** | §8.1: Adaptive Voice & Cognitive Registers | **PARTIALLY_IMPLEMENTED** | `core/aadya_voice.py` handles Piper TTS synthesis and intent matching. | Missing context-dependent register switching (Coding, Revision, Living-Room TV), Socratic transforms, and ECHO preference learning. |
+| **REQ-AADYA-8.2-01** | §8.2: Air-Gapped Local Vault (Lane L Only) | **IMPLEMENTED** | `core/aadya_context.py` (`sanitize_for_tv_export`), `core/db.py`. | Local-first verified; must be enforced across all new v2.0–v5.0 engines. |
+| **REQ-AADYA-8.2-02** | §8.2: Transparent Provenance Receipts | **IMPLEMENTED** | `core/aadya.py`, `core/db.py` (`log_audit_event`, `verify_audit_chain`). | Provenance tags recorded; all mutations carry SHA-256 digests. |
+| **REQ-AADYA-8.2-03** | §8.2: Financial Quarantine & Sentinel Subordination | **IMPLEMENTED** | `core/aadya.py` (`FinancialActionType`, `FinancialQuarantineViolationError`). | All 10 financial enums and heuristic patterns permanently blocked. |
+| **REQ-AADYA-8.3-01** | §8.3: Sovereign Crown Root Scope & Fleet Hierarchy | **PARTIALLY_IMPLEMENTED** | `core/aadya.py` defines `RANK = 'CROWN-0'`. | Apex command layer above AZ-108/AZ-109 not yet wired to multi-agent dispatch DAGs. |
+| **REQ-AADYA-8.3-02** | §8.3: Staging & Password-Commit Protocol | **PARTIALLY_IMPLEMENTED** | `core/aadya.py` has `stage_privileged_change`, `verify_root_commit`. | Staged diff generation, RECOVERY VAULT automatic snapshots, worker hot-reloading, and signed BLACK BOX receipts need completion. |
+| **REQ-AADYA-8.4-01** | §8.4: Living Soul File & Deep Subtext Cognition | **NOT_IMPLEMENTED** | None. | Missing encrypted `aadya_soul.md` and pronoun/shorthand subtext resolver against Termux logs. |
+| **REQ-AADYA-8.4-02** | §8.4: Continuous Ambient Vigil & Pre-Staging | **NOT_IMPLEMENTED** | None. | Missing background vigil loop under CHRONOS/VOLT and pre-staging of briefings on Fire TV. |
+| **REQ-AADYA-8.4-03** | §8.4: Unrestricted CodeAct & GitHub Reach | **DESIGN_ONLY** | None. | Contracts specified in docs, but no live integration with GENESIS-FORGE/REPO-SCOUT/CODEACT-X. |
+| **REQ-AADYA-8.5-01** | §8.5: Multi-Modal Face & Liveness Lock | **NOT_IMPLEMENTED** | None. | Missing local MobileFaceNet ONNX 512-D embedding interface, liveness checks, and 0.78 threshold. |
+| **REQ-AADYA-8.5-02** | §8.5: Vocal Print, Hardware Key & Stylometric Fusion | **NOT_IMPLEMENTED** | None. | Missing ECAPA-TDNN 192-D voiceprint interface, Keystore possession proof, and low-confidence memory lock. |
+| **REQ-AADYA-8.5-03** | §8.5: Live Agent Topology Rewiring (SYNAPSE-REWIRE) | **NOT_IMPLEMENTED** | None. | Missing live DAG inspection, GHOST dry-run sandbox, password-gated commit, and fleet reload. |
+| **REQ-AADYA-8.6-01** | §8.6: Crowd-Resilient Voice Separation (VOX-ISOLATE) | **NOT_IMPLEMENTED** | None. | Missing MossFormer2 / DeepFilterNet ONNX speech separation and target speaker extraction. |
+| **REQ-AADYA-8.6-02** | §8.6: Cross-Media Face/Video ID (VISIA-BIO + AURA-GREET) | **NOT_IMPLEMENTED** | None. | Missing ArcFace 512-D keyframe evaluation and automated context-aware greetings. |
+| **REQ-AADYA-8.6-03** | §8.6: Authorized Self-OSINT Footprint Radar | **NOT_IMPLEMENTED** | None. | Missing pHash image hashing and public profile/leak scanner (MIRROR-TRACE). |
+| **REQ-AADYA-8.6-04** | §8.6: Immutable Zero-Harm Invariant (AEGIS-VOW) | **PARTIALLY_IMPLEMENTED** | `core/aadya.py` blocks financial harms. | Needs deterministic kernel below LLM blocking codebase destruction, PII leaks, and physical burnout. |
+| **REQ-AADYA-8.7-01** | §8.7: Volatile RAM-Only Memory (:memory: + TTL) | **NOT_IMPLEMENTED** | None. | Missing in-memory SQLite workspace, ring-buffer, flash-write prohibition, and instant purge triggers. |
+| **REQ-AADYA-8.7-02** | §8.7: Direct Candor & Adversarial Analysis (CANDOR-0) | **NOT_IMPLEMENTED** | None. | Missing unvarnished red-team feedback and toolchain orchestrator inside volatile workspace. |
+| **REQ-AADYA-8.7-03** | §8.7: Absolute Financial Quarantine in Shadow Chamber | **NOT_IMPLEMENTED** | None. | Must be enforced inside the upcoming SHADOW-CHAMBER engine. |
+| **REQ-AADYA-8.7-04** | §8.7: Mandatory Password Gate & OS Safety Floor | **NOT_IMPLEMENTED** | None. | Shadow Chamber external action gate required. |
+| **REQ-AADYA-8.8-01** | §8.8: SpiderFoot OSINT Orchestration (SPIDER-WEAVER) | **NOT_IMPLEMENTED** | None. | Missing headless SpiderFoot daemon controller and NEXUS entity streaming. |
+| **REQ-AADYA-8.8-02** | §8.8: Global "God's-Eye" Spatial Radar (OMNI-GAZE) | **NOT_IMPLEMENTED** | None. | Missing public telemetry aggregation (ADS-B, AIS, satellites, weather) and camera fusion. |
+| **REQ-AADYA-8.8-03** | §8.8: Lawful Scope & Password-Gated Execution | **NOT_IMPLEMENTED** | None. | Sweeps restricted to open public telemetry with POCO root password checks. |
+| **REQ-AADYA-8.9-01** | §8.9: Three-Node Split Architecture Contracts | **OPTIONAL_EXTENSION_SEPARATELY_ADMITTED** | None. | Optional cloud workstation extension. Not a mandatory current AADYA dependency; local-first POCO core operates independently without cloud VM. |
+| **REQ-AADYA-8.9-02** | §8.9: Zero-Trust Encrypted Mesh Bridge | **OPTIONAL_EXTENSION_SEPARATELY_ADMITTED** | None. | Optional cloud workstation extension. Not a mandatory current AADYA dependency; local-first POCO core operates independently without cloud VM. |
+| **REQ-AADYA-8.9-03** | §8.9: Autonomous Workstation Offloading | **OPTIONAL_EXTENSION_SEPARATELY_ADMITTED** | None. | Optional cloud workstation extension. Not a mandatory current AADYA dependency; local-first POCO core operates independently without cloud VM. |
+| **REQ-AADYA-8.9-04** | §8.9: Strict Data Quarantine, Billing Caps & Root Gate | **OPTIONAL_EXTENSION_SEPARATELY_ADMITTED** | None. | Optional cloud workstation extension. Not a mandatory current AADYA dependency; local-first POCO core operates independently without cloud VM. |
+| **REQ-AADYA-AURORA-01** | §15, AZ-001: Living Observatory UI Identity | **NOT_IMPLEMENTED** | Fire TV launcher repo (`aeonix-prism-aurora-launcher`). | Missing AZ-001 identity, warm study territory, horizon seed emblem, and rising-thirds chime. |
+| **REQ-AADYA-AURORA-02** | §15, AZ-001: Workspace View Composition | **NOT_IMPLEMENTED** | Fire TV launcher repo. | Missing role controls, actual status, permitted actions, evidence, and identity settings surfaces. |
+| **REQ-AADYA-AURORA-03** | §13: Truthful State & Missing Telemetry | **NOT_IMPLEMENTED** | Fire TV launcher repo. | Missing UNKNOWN labels for missing telemetry and UNAVAILABLE labels for pending operations. |
+| **REQ-AADYA-AURORA-04** | §14: D-Pad Navigation & Back Restoration | **NOT_IMPLEMENTED** | Fire TV launcher repo. | Missing stable focus restoration and D-pad event handling for AADYA workspace. |
+| **REQ-AADYA-AURORA-05** | §4, §16B: TV Security Invariant: No Protected Approve | **NOT_IMPLEMENTED** | Fire TV launcher repo. | Protected actions must strictly direct operator to POCO device for approval. |
+
+---
+
+## 3. Prioritized Implementation Roadmap
+
+Based on dependency ordering and strict document alignment:
+
+0. **Wave 0 (COMPLETE): Canonical Specification & Gap Register**
+   - Created `docs/aadya_prime_specification.md`
+   - Created `docs/aadya_gap_register.md`
+1. **Wave 1 (COMPLETE): Three-Tier Memory & Overnight Dreaming**
+   - Created `core/aadya_memory_tiers.py`
+   - Created `core/aadya_consolidation.py`
+   - Created `tests/test_aadya_wave1_memory.py`
+   - Integrated with `core/aadya.py`
+2. **Wave 2 (ACTIVE): Future Radar v2 Adaptive Back-Planning**
+   - Create `core/aadya_future_radar_v2.py`
+   - Create `tests/test_aadya_wave2_future_radar.py`
+3. **Wave 3: Context-Aware Focus & Notification Shield**
+   - Create `core/aadya_focus_shield.py`
+   - Create `tests/test_aadya_wave3_focus_shield.py`
+4. **Wave 4: Decision Shadowing & Opportunity Synthesis**
+   - Create `core/aadya_decision_shadowing.py`
+   - Create `tests/test_aadya_wave4_decision_shadowing.py`
+5. **Wave 5: Adaptive Voice Cognitive Registers**
+   - Create `core/aadya_voice_registers.py`
+   - Create `tests/test_aadya_wave5_voice_registers.py`
+6. **Wave 6: Sovereign Password-Commit Protocol**
+   - Create `core/aadya_sovereign.py`
+   - Create `tests/test_aadya_wave6_sovereign.py`
+7. **Wave 7: Living Soul File & Ambient Vigil**
+   - Create `core/aadya_soul_file.py`, `core/aadya_ambient_vigil.py`
+   - Create `tests/test_aadya_wave7_soul_vigil.py`
+8. **Wave 8: Multi-Modal Identity Lock & Topology Rewiring**
+   - Create `core/aadya_identity_lock.py`, `core/aadya_topology_rewire.py`
+   - Create `tests/test_aadya_wave8_identity_topology.py`
+9. **Wave 9: Voice Separation, Face ID & Self-OSINT**
+   - Create `core/aadya_voice_isolate.py`, `core/aadya_visia_bio.py`, `core/aadya_mirror_trace.py`, `core/aadya_aegis_vow.py`
+   - Create `tests/test_aadya_wave9_v5_capabilities.py`
+10. **Wave 10: SHADOW-CHAMBER Volatile Workspace**
+    - Create `core/aadya_shadow_chamber.py`
+    - Create `tests/test_aadya_wave10_shadow_chamber.py`
+11. **Wave 11: PANOPTES-CROWN & EXOCORTEX Contracts**
+    - Create `core/aadya_panoptes_crown.py`, `core/aadya_exocortex.py`
+    - Create `tests/test_aadya_wave11_panoptes_exocortex.py`
+12. **Wave 12: AADYA Fire TV Workspace**
+    - Implement AZ-001 in `aeonix-prism-aurora-launcher`
+13. **Wave 13: Controlled First Local Activation Runbook**
+    - Create `core/aadya_activation_runbook.py`
+    - Create `tests/test_aadya_wave13_activation_runbook.py`
