@@ -194,6 +194,12 @@ class AadyaCrownZero:
         self.ambient_vigil = None
         self.ambient_vigil_initialization_status = "PENDING"
         self.ambient_vigil_initialization_error = None
+        self.identity_lock = None
+        self.identity_lock_initialization_status = "PENDING"
+        self.identity_lock_initialization_error = None
+        self.topology_rewire = None
+        self.topology_rewire_initialization_status = "PENDING"
+        self.topology_rewire_initialization_error = None
         self._ensure_aadya_tables()
 
     def _ensure_aadya_tables(self) -> None:
@@ -793,6 +799,48 @@ class AadyaCrownZero:
                     )
                 except Exception:
                     pass
+
+            try:
+                from core.aadya_identity_lock import AadyaIdentityLockEngine
+                self.identity_lock = AadyaIdentityLockEngine(db_path=self.db_path, aadya_core=self)
+                self.identity_lock_initialization_status = "INITIALIZED"
+                self.identity_lock_initialization_error = None
+            except Exception as ile:
+                self.identity_lock = None
+                self.identity_lock_initialization_status = "INITIALIZATION_FAILED"
+                self.identity_lock_initialization_error = str(ile)
+                try:
+                    log_audit_event(
+                        actor="AZ-001_AADYA",
+                        action="IDENTITY_LOCK_INITIALIZATION_FAILED",
+                        target="aadya_identity_lock",
+                        result="DEGRADED",
+                        details={"error": str(ile)},
+                        db_path=self.db_path
+                    )
+                except Exception:
+                    pass
+
+            try:
+                from core.aadya_topology_rewire import AadyaTopologyRewireEngine
+                self.topology_rewire = AadyaTopologyRewireEngine(db_path=self.db_path, aadya_core=self)
+                self.topology_rewire_initialization_status = "INITIALIZED"
+                self.topology_rewire_initialization_error = None
+            except Exception as tre:
+                self.topology_rewire = None
+                self.topology_rewire_initialization_status = "INITIALIZATION_FAILED"
+                self.topology_rewire_initialization_error = str(tre)
+                try:
+                    log_audit_event(
+                        actor="AZ-001_AADYA",
+                        action="TOPOLOGY_REWIRE_INITIALIZATION_FAILED",
+                        target="aadya_topology_rewire",
+                        result="DEGRADED",
+                        details={"error": str(tre)},
+                        db_path=self.db_path
+                    )
+                except Exception:
+                    pass
         except Exception as e:
             self.is_initialized = False
             self.initialization_status = "INITIALIZATION_FAILED"
@@ -867,6 +915,12 @@ class AadyaCrownZero:
             self.ambient_vigil = None
             self.ambient_vigil_initialization_status = "INITIALIZATION_FAILED"
             self.ambient_vigil_initialization_error = str(e)
+            self.identity_lock = None
+            self.identity_lock_initialization_status = "INITIALIZATION_FAILED"
+            self.identity_lock_initialization_error = str(e)
+            self.topology_rewire = None
+            self.topology_rewire_initialization_status = "INITIALIZATION_FAILED"
+            self.topology_rewire_initialization_error = str(e)
             # Fallback to stderr for persistent local log capture
             import sys
             sys.stderr.write(f"[AADYA_INIT_DEGRADED] Database initialization failed: {e}\n")
@@ -1071,6 +1125,22 @@ class AadyaCrownZero:
         if not self.ambient_vigil or self.ambient_vigil_initialization_status != "INITIALIZED":
             raise RuntimeError(
                 f"AADYA Ambient Vigil Engine is unavailable (status: {self.ambient_vigil_initialization_status}, error: {self.ambient_vigil_initialization_error})"
+            )
+
+    def _check_identity_lock_availability(self) -> None:
+        """Validates database and Identity Lock engine state; raises explicit RuntimeError if unavailable."""
+        self._check_db_health()
+        if not self.identity_lock or self.identity_lock_initialization_status != "INITIALIZED":
+            raise RuntimeError(
+                f"AADYA Identity Lock Engine is unavailable (status: {self.identity_lock_initialization_status}, error: {self.identity_lock_initialization_error})"
+            )
+
+    def _check_topology_rewire_availability(self) -> None:
+        """Validates database and Topology Rewire engine state; raises explicit RuntimeError if unavailable."""
+        self._check_db_health()
+        if not self.topology_rewire or self.topology_rewire_initialization_status != "INITIALIZED":
+            raise RuntimeError(
+                f"AADYA Topology Rewire Engine is unavailable (status: {self.topology_rewire_initialization_status}, error: {self.topology_rewire_initialization_error})"
             )
 
     # -------------------------------------------------------------------------
@@ -2811,6 +2881,72 @@ class AadyaCrownZero:
     def get_guardian_status(self, *args, **kwargs):
         self._check_ambient_vigil_availability()
         return self.ambient_vigil.get_guardian_status(*args, **kwargs)
+
+    # -------------------------------------------------------------------------
+    # WAVE 8: ZERO-CONFUSION MULTI-MODAL IDENTITY LOCK
+    # -------------------------------------------------------------------------
+    def enroll_biometric_face(self, *args, **kwargs):
+        self._check_identity_lock_availability()
+        return self.identity_lock.enroll_biometric_face(*args, **kwargs)
+
+    def enroll_biometric_voice(self, *args, **kwargs):
+        self._check_identity_lock_availability()
+        return self.identity_lock.enroll_biometric_voice(*args, **kwargs)
+
+    def enroll_hardware_keystore(self, *args, **kwargs):
+        self._check_identity_lock_availability()
+        return self.identity_lock.enroll_hardware_keystore(*args, **kwargs)
+
+    def verify_multi_modal_identity(self, *args, **kwargs):
+        self._check_identity_lock_availability()
+        return self.identity_lock.verify_multi_modal_identity(*args, **kwargs)
+
+    def unlock_noema_with_password(self, *args, **kwargs):
+        self._check_identity_lock_availability()
+        return self.identity_lock.unlock_noema_with_password(*args, **kwargs)
+
+    def get_identity_lock_status(self, *args, **kwargs):
+        self._check_identity_lock_availability()
+        return self.identity_lock.get_identity_lock_status(*args, **kwargs)
+
+    # -------------------------------------------------------------------------
+    # WAVE 8: LIVE AGENT TOPOLOGY REWIRING (SYNAPSE-REWIRE)
+    # -------------------------------------------------------------------------
+    def inspect_live_topology(self, *args, **kwargs):
+        self._check_topology_rewire_availability()
+        return self.topology_rewire.inspect_live_topology(*args, **kwargs)
+
+    def compute_rewired_topology(self, *args, **kwargs):
+        self._check_topology_rewire_availability()
+        return self.topology_rewire.compute_rewired_topology(*args, **kwargs)
+
+    def dry_run_ghost_pipeline(self, *args, **kwargs):
+        self._check_topology_rewire_availability()
+        return self.topology_rewire.dry_run_ghost_pipeline(*args, **kwargs)
+
+    def stage_topology_rewire(self, *args, **kwargs):
+        self._check_topology_rewire_availability()
+        return self.topology_rewire.stage_topology_rewire(*args, **kwargs)
+
+    def verify_and_commit_topology_rewire(self, *args, **kwargs):
+        self._check_topology_rewire_availability()
+        return self.topology_rewire.verify_and_commit_topology_rewire(*args, **kwargs)
+
+    def rollback_topology_rewire(self, *args, **kwargs):
+        self._check_topology_rewire_availability()
+        return self.topology_rewire.rollback_topology_rewire(*args, **kwargs)
+
+    def hot_reload_fleet(self, *args, **kwargs):
+        self._check_topology_rewire_availability()
+        return self.topology_rewire.hot_reload_fleet(*args, **kwargs)
+
+    def get_ghost_integration_status(self, *args, **kwargs):
+        self._check_topology_rewire_availability()
+        return self.topology_rewire.get_ghost_integration_status(*args, **kwargs)
+
+    def get_topology_rewire_status(self, *args, **kwargs):
+        self._check_topology_rewire_availability()
+        return self.topology_rewire.get_topology_rewire_status(*args, **kwargs)
 
 
 # Backward-compatibility alias and singleton instance

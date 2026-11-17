@@ -38,9 +38,9 @@ This gap register maps every requirement from the governing documents against th
 | **REQ-AADYA-8.4-01** | §8.4: Living Soul File & Deep Subtext Cognition | **IMPLEMENTED** | `core/aadya_soul_file.py`, `tests/test_aadya_wave7_soul_vigil.py`. | Fully implemented with encrypted local identity profile `aadya_soul.md` (NOEMA SQLCipher/authenticated envelope), 5 core identity categories (communication style, unspoken preferences, academic milestones, project goals, hardware habits), deep subtext cognition (shorthand, pronouns, implicit subtext), Termux logs integration, episodic memory recording, TV-safe boundary validation, and absolute financial quarantine. |
 | **REQ-AADYA-8.4-02** | §8.4: Continuous Ambient Vigil & Pre-Staging | **IMPLEMENTED** | `core/aadya_ambient_vigil.py`, `tests/test_aadya_wave7_soul_vigil.py`. | Fully implemented with battery-safe background vigil loop governed by CHRONOS AZ-015 scheduling and VOLT AZ-076 power awareness, quiet tasking of ORACLE AZ-045, OMNISCIENCE AZ-044, CASSANDRA AZ-012, and GUARDIAN AZ-027, pre-staged briefings and workflows for Fire TV Command Deck, TV-safe payload sanitization directing operator to POCO for root actions, and SHA-256 digest provenance. |
 | **REQ-AADYA-8.4-03** | §8.4: Unrestricted CodeAct & GitHub Reach | **DESIGN_ONLY** | None. | Contracts specified in docs, but no live integration with GENESIS-FORGE/REPO-SCOUT/CODEACT-X. |
-| **REQ-AADYA-8.5-01** | §8.5: Multi-Modal Face & Liveness Lock | **NOT_IMPLEMENTED** | None. | Missing local MobileFaceNet ONNX 512-D embedding interface, liveness checks, and 0.78 threshold. |
-| **REQ-AADYA-8.5-02** | §8.5: Vocal Print, Hardware Key & Stylometric Fusion | **NOT_IMPLEMENTED** | None. | Missing ECAPA-TDNN 192-D voiceprint interface, Keystore possession proof, and low-confidence memory lock. |
-| **REQ-AADYA-8.5-03** | §8.5: Live Agent Topology Rewiring (SYNAPSE-REWIRE) | **NOT_IMPLEMENTED** | None. | Missing live DAG inspection, GHOST dry-run sandbox, password-gated commit, and fleet reload. |
+| **REQ-AADYA-8.5-01** | §8.5: Multi-Modal Face & Liveness Lock | **IMPLEMENTED** | `core/aadya_identity_lock.py`, `tests/test_aadya_wave8_identity_topology.py`. | Fully implemented with local MobileFaceNet 512-D embedding evaluation, anti-spoofing liveness checks (blink/depth/motion), strict cosine similarity threshold (>= 0.78), multiple-angle and lighting-state handling, and automatic rejection of close genetic relatives into isolated Guest or AURA profiles. |
+| **REQ-AADYA-8.5-02** | §8.5: Vocal Print, Hardware Key & Stylometric Fusion | **IMPLEMENTED** | `core/aadya_identity_lock.py`, `tests/test_aadya_wave8_identity_topology.py`. | Fully implemented with local ECAPA-TDNN 192-D voiceprint embeddings via VOX AZ-067, voice spoof rejection, POCO F5 Android Keystore cryptographic possession proof, BLE proximity RSSI validation, typing/phrasing stylometry fusion, and automatic personal NOEMA memory lock with direct POCO root password fallback whenever confidence is below certainty. |
+| **REQ-AADYA-8.5-03** | §8.5: Live Agent Topology Rewiring (SYNAPSE-REWIRE) | **IMPLEMENTED** | `core/aadya_topology_rewire.py`, `tests/test_aadya_wave8_identity_topology.py`. | Fully implemented with live execution graph inspection across AZ-001 through AZ-109, rewired topology computation, DAG acyclicity validation (Kahn's algorithm zero-deadlock guarantee), GHOST AZ-026 shadow sandbox dry-run, two-phase diff staging pausing at commit boundary, POCO Master Root Password verification, RECOVERY VAULT AZ-051 atomic pre-commit snapshots, atomic rollback, and live fleet hot-reloading. |
 | **REQ-AADYA-8.6-01** | §8.6: Crowd-Resilient Voice Separation (VOX-ISOLATE) | **NOT_IMPLEMENTED** | None. | Missing MossFormer2 / DeepFilterNet ONNX speech separation and target speaker extraction. |
 | **REQ-AADYA-8.6-02** | §8.6: Cross-Media Face/Video ID (VISIA-BIO + AURA-GREET) | **NOT_IMPLEMENTED** | None. | Missing ArcFace 512-D keyframe evaluation and automated context-aware greetings. |
 | **REQ-AADYA-8.6-03** | §8.6: Authorized Self-OSINT Footprint Radar | **NOT_IMPLEMENTED** | None. | Missing pHash image hashing and public profile/leak scanner (MIRROR-TRACE). |
@@ -101,10 +101,12 @@ Based on dependency ordering and strict document alignment:
    - Created `core/aadya_ambient_vigil.py`
    - Created `tests/test_aadya_wave7_soul_vigil.py`
    - Integrated with `core/aadya.py`
-8. **Wave 8 (NEXT): Multi-Modal Identity Lock & Topology Rewiring**
-   - Create `core/aadya_identity_lock.py`, `core/aadya_topology_rewire.py`
-   - Create `tests/test_aadya_wave8_identity_topology.py`
-9. **Wave 9: Voice Separation, Face ID & Self-OSINT**
+8. **Wave 8 (COMPLETE): Multi-Modal Identity Lock & Topology Rewiring**
+   - Created `core/aadya_identity_lock.py`
+   - Created `core/aadya_topology_rewire.py`
+   - Created `tests/test_aadya_wave8_identity_topology.py`
+   - Integrated with `core/aadya.py`
+9. **Wave 9 (NEXT): Voice Separation, Face ID & Self-OSINT**
    - Create `core/aadya_voice_isolate.py`, `core/aadya_visia_bio.py`, `core/aadya_mirror_trace.py`, `core/aadya_aegis_vow.py`
    - Create `tests/test_aadya_wave9_v5_capabilities.py`
 10. **Wave 10: SHADOW-CHAMBER Volatile Workspace**
