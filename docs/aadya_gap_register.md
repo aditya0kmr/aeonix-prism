@@ -34,7 +34,7 @@ This gap register maps every requirement from the governing documents against th
 | **REQ-AADYA-8.2-02** | §8.2: Transparent Provenance Receipts | **IMPLEMENTED** | `core/aadya.py`, `core/db.py` (`log_audit_event`, `verify_audit_chain`). | Provenance tags recorded; all mutations carry SHA-256 digests. |
 | **REQ-AADYA-8.2-03** | §8.2: Financial Quarantine & Sentinel Subordination | **IMPLEMENTED** | `core/aadya.py` (`FinancialActionType`, `FinancialQuarantineViolationError`). | All 10 financial enums and heuristic patterns permanently blocked. |
 | **REQ-AADYA-8.3-01** | §8.3: Sovereign Crown Root Scope & Fleet Hierarchy | **PARTIALLY_IMPLEMENTED** | `core/aadya.py` defines `RANK = 'CROWN-0'`. | Apex command layer above AZ-108/AZ-109 not yet wired to multi-agent dispatch DAGs. |
-| **REQ-AADYA-8.3-02** | §8.3: Staging & Password-Commit Protocol | **PARTIALLY_IMPLEMENTED** | `core/aadya.py` has `stage_privileged_change`, `verify_root_commit`. | Staged diff generation, RECOVERY VAULT automatic snapshots, worker hot-reloading, and signed BLACK BOX receipts need completion. |
+| **REQ-AADYA-8.3-02** | §8.3: Staging & Password-Commit Protocol | **IMPLEMENTED** | `core/aadya_sovereign.py`, `tests/test_aadya_wave6_sovereign.py`. | Fully implemented with two-phase staging, exact unified diff generation, SENTINEL AZ-056 Root Commit Challenge, single-use session nonces, Argon2id root password verification contract, RECOVERY VAULT AZ-051 automatic pre-commit snapshots, atomic rollback on failure, worker reload contract for Termux/FastAPI, signed execution receipts emitted to BLACK BOX AZ-014, TV-safe challenge sanitization, and permanent financial quarantine. |
 | **REQ-AADYA-8.4-01** | §8.4: Living Soul File & Deep Subtext Cognition | **NOT_IMPLEMENTED** | None. | Missing encrypted `aadya_soul.md` and pronoun/shorthand subtext resolver against Termux logs. |
 | **REQ-AADYA-8.4-02** | §8.4: Continuous Ambient Vigil & Pre-Staging | **NOT_IMPLEMENTED** | None. | Missing background vigil loop under CHRONOS/VOLT and pre-staging of briefings on Fire TV. |
 | **REQ-AADYA-8.4-03** | §8.4: Unrestricted CodeAct & GitHub Reach | **DESIGN_ONLY** | None. | Contracts specified in docs, but no live integration with GENESIS-FORGE/REPO-SCOUT/CODEACT-X. |
@@ -92,10 +92,11 @@ Based on dependency ordering and strict document alignment:
    - Created `core/aadya_voice_registers.py`
    - Created `tests/test_aadya_wave5_voice_registers.py`
    - Integrated with `core/aadya_voice.py` and `core/aadya.py`
-6. **Wave 6 (NEXT): Sovereign Password-Commit Protocol**
-   - Create `core/aadya_sovereign.py`
-   - Create `tests/test_aadya_wave6_sovereign.py`
-7. **Wave 7: Living Soul File & Ambient Vigil**
+6. **Wave 6 (COMPLETE): Sovereign Password-Commit Protocol**
+   - Created `core/aadya_sovereign.py`
+   - Created `tests/test_aadya_wave6_sovereign.py`
+   - Integrated with `core/aadya.py`
+7. **Wave 7 (NEXT): Living Soul File & Ambient Vigil**
    - Create `core/aadya_soul_file.py`, `core/aadya_ambient_vigil.py`
    - Create `tests/test_aadya_wave7_soul_vigil.py`
 8. **Wave 8: Multi-Modal Identity Lock & Topology Rewiring**

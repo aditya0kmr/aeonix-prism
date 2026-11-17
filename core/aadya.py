@@ -185,6 +185,9 @@ class AadyaCrownZero:
         self.voice_registers = None
         self.voice_registers_initialization_status = "PENDING"
         self.voice_registers_initialization_error = None
+        self.sovereign = None
+        self.sovereign_initialization_status = "PENDING"
+        self.sovereign_initialization_error = None
         self._ensure_aadya_tables()
 
     def _ensure_aadya_tables(self) -> None:
@@ -721,6 +724,27 @@ class AadyaCrownZero:
                     )
                 except Exception:
                     pass
+
+            try:
+                from core.aadya_sovereign import AadyaSovereignEngine
+                self.sovereign = AadyaSovereignEngine(db_path=self.db_path, aadya_core=self)
+                self.sovereign_initialization_status = "INITIALIZED"
+                self.sovereign_initialization_error = None
+            except Exception as sove:
+                self.sovereign = None
+                self.sovereign_initialization_status = "INITIALIZATION_FAILED"
+                self.sovereign_initialization_error = str(sove)
+                try:
+                    log_audit_event(
+                        actor="AZ-001_AADYA",
+                        action="SOVEREIGN_INITIALIZATION_FAILED",
+                        target="aadya_sovereign",
+                        result="DEGRADED",
+                        details={"error": str(sove)},
+                        db_path=self.db_path
+                    )
+                except Exception:
+                    pass
         except Exception as e:
             self.is_initialized = False
             self.initialization_status = "INITIALIZATION_FAILED"
@@ -786,6 +810,9 @@ class AadyaCrownZero:
             self.voice_registers = None
             self.voice_registers_initialization_status = "INITIALIZATION_FAILED"
             self.voice_registers_initialization_error = str(e)
+            self.sovereign = None
+            self.sovereign_initialization_status = "INITIALIZATION_FAILED"
+            self.sovereign_initialization_error = str(e)
             # Fallback to stderr for persistent local log capture
             import sys
             sys.stderr.write(f"[AADYA_INIT_DEGRADED] Database initialization failed: {e}\n")
@@ -966,6 +993,14 @@ class AadyaCrownZero:
         if not self.voice_registers or self.voice_registers_initialization_status != "INITIALIZED":
             raise RuntimeError(
                 f"AADYA Voice Registers is unavailable (status: {self.voice_registers_initialization_status}, error: {self.voice_registers_initialization_error})"
+            )
+
+    def _check_sovereign_availability(self) -> None:
+        """Validates database and Sovereign engine state; raises explicit RuntimeError if unavailable."""
+        self._check_db_health()
+        if not self.sovereign or self.sovereign_initialization_status != "INITIALIZED":
+            raise RuntimeError(
+                f"AADYA Sovereign Engine is unavailable (status: {self.sovereign_initialization_status}, error: {self.sovereign_initialization_error})"
             )
 
     # -------------------------------------------------------------------------
@@ -2553,6 +2588,53 @@ class AadyaCrownZero:
     def get_echo_voice_integration_status(self, *args, **kwargs):
         self._check_voice_registers_availability()
         return self.voice_registers.get_echo_integration_status(*args, **kwargs)
+
+    # -------------------------------------------------------------------------
+    # WAVE 6: SOVEREIGN STAGING & PASSWORD-COMMIT PROTOCOL
+    # -------------------------------------------------------------------------
+    def stage_sovereign_transaction(self, *args, **kwargs):
+        self._check_sovereign_availability()
+        return self.sovereign.stage_transaction(*args, **kwargs)
+
+    def compute_sovereign_diff(self, *args, **kwargs):
+        self._check_sovereign_availability()
+        return self.sovereign.compute_exact_diff(*args, **kwargs)
+
+    def generate_root_commit_challenge(self, *args, **kwargs):
+        self._check_sovereign_availability()
+        return self.sovereign.generate_root_commit_challenge(*args, **kwargs)
+
+    def verify_and_commit_sovereign(self, *args, **kwargs):
+        self._check_sovereign_availability()
+        return self.sovereign.verify_and_commit(*args, **kwargs)
+
+    def rollback_sovereign_transaction(self, *args, **kwargs):
+        self._check_sovereign_availability()
+        return self.sovereign.rollback_transaction(*args, **kwargs)
+
+    def create_recovery_snapshot(self, *args, **kwargs):
+        self._check_sovereign_availability()
+        return self.sovereign.create_recovery_snapshot(*args, **kwargs)
+
+    def reload_affected_workers(self, *args, **kwargs):
+        self._check_sovereign_availability()
+        return self.sovereign.reload_affected_workers(*args, **kwargs)
+
+    def get_sentinel_integration_status(self, *args, **kwargs):
+        self._check_sovereign_availability()
+        return self.sovereign.get_sentinel_integration_status(*args, **kwargs)
+
+    def get_recovery_vault_status(self, *args, **kwargs):
+        self._check_sovereign_availability()
+        return self.sovereign.get_recovery_vault_status(*args, **kwargs)
+
+    def get_black_box_status(self, *args, **kwargs):
+        self._check_sovereign_availability()
+        return self.sovereign.get_black_box_status(*args, **kwargs)
+
+    def sanitize_sovereign_challenge_for_tv_export(self, *args, **kwargs):
+        self._check_sovereign_availability()
+        return self.sovereign.sanitize_challenge_for_tv_export(*args, **kwargs)
 
 
 # Backward-compatibility alias and singleton instance
