@@ -200,6 +200,18 @@ class AadyaCrownZero:
         self.topology_rewire = None
         self.topology_rewire_initialization_status = "PENDING"
         self.topology_rewire_initialization_error = None
+        self.voice_isolate = None
+        self.voice_isolate_initialization_status = "PENDING"
+        self.voice_isolate_initialization_error = None
+        self.visia_bio = None
+        self.visia_bio_initialization_status = "PENDING"
+        self.visia_bio_initialization_error = None
+        self.mirror_trace = None
+        self.mirror_trace_initialization_status = "PENDING"
+        self.mirror_trace_initialization_error = None
+        self.aegis_vow = None
+        self.aegis_vow_initialization_status = "PENDING"
+        self.aegis_vow_initialization_error = None
         self._ensure_aadya_tables()
 
     def _ensure_aadya_tables(self) -> None:
@@ -841,6 +853,90 @@ class AadyaCrownZero:
                     )
                 except Exception:
                     pass
+
+            try:
+                from core.aadya_voice_isolate import AadyaVoiceIsolateEngine
+                self.voice_isolate = AadyaVoiceIsolateEngine(db_path=self.db_path, aadya_core=self)
+                self.voice_isolate_initialization_status = "INITIALIZED"
+                self.voice_isolate_initialization_error = None
+            except Exception as vie:
+                self.voice_isolate = None
+                self.voice_isolate_initialization_status = "INITIALIZATION_FAILED"
+                self.voice_isolate_initialization_error = str(vie)
+                try:
+                    log_audit_event(
+                        actor="AZ-001_AADYA",
+                        action="VOICE_ISOLATE_INITIALIZATION_FAILED",
+                        target="aadya_voice_isolate",
+                        result="DEGRADED",
+                        details={"error": str(vie)},
+                        db_path=self.db_path
+                    )
+                except Exception:
+                    pass
+
+            try:
+                from core.aadya_visia_bio import AadyaVisiaBioEngine
+                self.visia_bio = AadyaVisiaBioEngine(db_path=self.db_path, aadya_core=self)
+                self.visia_bio_initialization_status = "INITIALIZED"
+                self.visia_bio_initialization_error = None
+            except Exception as vbe:
+                self.visia_bio = None
+                self.visia_bio_initialization_status = "INITIALIZATION_FAILED"
+                self.visia_bio_initialization_error = str(vbe)
+                try:
+                    log_audit_event(
+                        actor="AZ-001_AADYA",
+                        action="VISIA_BIO_INITIALIZATION_FAILED",
+                        target="aadya_visia_bio",
+                        result="DEGRADED",
+                        details={"error": str(vbe)},
+                        db_path=self.db_path
+                    )
+                except Exception:
+                    pass
+
+            try:
+                from core.aadya_mirror_trace import AadyaMirrorTraceEngine
+                self.mirror_trace = AadyaMirrorTraceEngine(db_path=self.db_path, aadya_core=self)
+                self.mirror_trace_initialization_status = "INITIALIZED"
+                self.mirror_trace_initialization_error = None
+            except Exception as mte:
+                self.mirror_trace = None
+                self.mirror_trace_initialization_status = "INITIALIZATION_FAILED"
+                self.mirror_trace_initialization_error = str(mte)
+                try:
+                    log_audit_event(
+                        actor="AZ-001_AADYA",
+                        action="MIRROR_TRACE_INITIALIZATION_FAILED",
+                        target="aadya_mirror_trace",
+                        result="DEGRADED",
+                        details={"error": str(mte)},
+                        db_path=self.db_path
+                    )
+                except Exception:
+                    pass
+
+            try:
+                from core.aadya_aegis_vow import AadyaAegisVowEngine
+                self.aegis_vow = AadyaAegisVowEngine(db_path=self.db_path, aadya_core=self)
+                self.aegis_vow_initialization_status = "INITIALIZED"
+                self.aegis_vow_initialization_error = None
+            except Exception as ave:
+                self.aegis_vow = None
+                self.aegis_vow_initialization_status = "INITIALIZATION_FAILED"
+                self.aegis_vow_initialization_error = str(ave)
+                try:
+                    log_audit_event(
+                        actor="AZ-001_AADYA",
+                        action="AEGIS_VOW_INITIALIZATION_FAILED",
+                        target="aadya_aegis_vow",
+                        result="DEGRADED",
+                        details={"error": str(ave)},
+                        db_path=self.db_path
+                    )
+                except Exception:
+                    pass
         except Exception as e:
             self.is_initialized = False
             self.initialization_status = "INITIALIZATION_FAILED"
@@ -921,6 +1017,18 @@ class AadyaCrownZero:
             self.topology_rewire = None
             self.topology_rewire_initialization_status = "INITIALIZATION_FAILED"
             self.topology_rewire_initialization_error = str(e)
+            self.voice_isolate = None
+            self.voice_isolate_initialization_status = "INITIALIZATION_FAILED"
+            self.voice_isolate_initialization_error = str(e)
+            self.visia_bio = None
+            self.visia_bio_initialization_status = "INITIALIZATION_FAILED"
+            self.visia_bio_initialization_error = str(e)
+            self.mirror_trace = None
+            self.mirror_trace_initialization_status = "INITIALIZATION_FAILED"
+            self.mirror_trace_initialization_error = str(e)
+            self.aegis_vow = None
+            self.aegis_vow_initialization_status = "INITIALIZATION_FAILED"
+            self.aegis_vow_initialization_error = str(e)
             # Fallback to stderr for persistent local log capture
             import sys
             sys.stderr.write(f"[AADYA_INIT_DEGRADED] Database initialization failed: {e}\n")
@@ -1141,6 +1249,38 @@ class AadyaCrownZero:
         if not self.topology_rewire or self.topology_rewire_initialization_status != "INITIALIZED":
             raise RuntimeError(
                 f"AADYA Topology Rewire Engine is unavailable (status: {self.topology_rewire_initialization_status}, error: {self.topology_rewire_initialization_error})"
+            )
+
+    def _check_voice_isolate_availability(self) -> None:
+        """Validates database and Voice Isolate engine state; raises explicit RuntimeError if unavailable."""
+        self._check_db_health()
+        if not self.voice_isolate or self.voice_isolate_initialization_status != "INITIALIZED":
+            raise RuntimeError(
+                f"AADYA Voice Isolate Engine is unavailable (status: {self.voice_isolate_initialization_status}, error: {self.voice_isolate_initialization_error})"
+            )
+
+    def _check_visia_bio_availability(self) -> None:
+        """Validates database and Visia Bio engine state; raises explicit RuntimeError if unavailable."""
+        self._check_db_health()
+        if not self.visia_bio or self.visia_bio_initialization_status != "INITIALIZED":
+            raise RuntimeError(
+                f"AADYA Visia Bio Engine is unavailable (status: {self.visia_bio_initialization_status}, error: {self.visia_bio_initialization_error})"
+            )
+
+    def _check_mirror_trace_availability(self) -> None:
+        """Validates database and Mirror Trace engine state; raises explicit RuntimeError if unavailable."""
+        self._check_db_health()
+        if not self.mirror_trace or self.mirror_trace_initialization_status != "INITIALIZED":
+            raise RuntimeError(
+                f"AADYA Mirror Trace Engine is unavailable (status: {self.mirror_trace_initialization_status}, error: {self.mirror_trace_initialization_error})"
+            )
+
+    def _check_aegis_vow_availability(self) -> None:
+        """Validates database and Aegis Vow engine state; raises explicit RuntimeError if unavailable."""
+        self._check_db_health()
+        if not self.aegis_vow or self.aegis_vow_initialization_status != "INITIALIZED":
+            raise RuntimeError(
+                f"AADYA Aegis Vow Engine is unavailable (status: {self.aegis_vow_initialization_status}, error: {self.aegis_vow_initialization_error})"
             )
 
     # -------------------------------------------------------------------------
@@ -2947,6 +3087,82 @@ class AadyaCrownZero:
     def get_topology_rewire_status(self, *args, **kwargs):
         self._check_topology_rewire_availability()
         return self.topology_rewire.get_topology_rewire_status(*args, **kwargs)
+
+    # -------------------------------------------------------------------------
+    # WAVE 9: VOICE SEPARATION & TARGET EXTRACTION (VOX AZ-067)
+    # -------------------------------------------------------------------------
+    def separate_and_denoise(self, *args, **kwargs):
+        self._check_voice_isolate_availability()
+        return self.voice_isolate.separate_and_denoise(*args, **kwargs)
+
+    def extract_target_speaker(self, *args, **kwargs):
+        self._check_voice_isolate_availability()
+        return self.voice_isolate.extract_target_speaker(*args, **kwargs)
+
+    def get_vox_isolate_status(self, *args, **kwargs):
+        self._check_voice_isolate_availability()
+        return self.voice_isolate.get_vox_isolate_status(*args, **kwargs)
+
+    # -------------------------------------------------------------------------
+    # WAVE 9: FACIAL BIOMETRIC IDENTIFICATION (VISIA AZ-068)
+    # -------------------------------------------------------------------------
+    def evaluate_live_camera(self, *args, **kwargs):
+        self._check_visia_bio_availability()
+        return self.visia_bio.evaluate_live_camera(*args, **kwargs)
+
+    def evaluate_gallery_image(self, *args, **kwargs):
+        self._check_visia_bio_availability()
+        return self.visia_bio.evaluate_gallery_image(*args, **kwargs)
+
+    def evaluate_video_keyframes(self, *args, **kwargs):
+        self._check_visia_bio_availability()
+        return self.visia_bio.evaluate_video_keyframes(*args, **kwargs)
+
+    def get_visia_status(self, *args, **kwargs):
+        self._check_visia_bio_availability()
+        return self.visia_bio.get_visia_status(*args, **kwargs)
+
+    # -------------------------------------------------------------------------
+    # WAVE 9: DIGITAL FOOTPRINT RADAR & SELF-OSINT (OSINT-ARMORY AZ-105)
+    # -------------------------------------------------------------------------
+    def compute_phash(self, *args, **kwargs):
+        from core.aadya_mirror_trace import AadyaMirrorTraceEngine
+        return AadyaMirrorTraceEngine.compute_phash(*args, **kwargs)
+
+    def hamming_distance(self, *args, **kwargs):
+        from core.aadya_mirror_trace import AadyaMirrorTraceEngine
+        return AadyaMirrorTraceEngine.hamming_distance(*args, **kwargs)
+
+    def scan_public_footprint(self, *args, **kwargs):
+        self._check_mirror_trace_availability()
+        return self.mirror_trace.scan_public_footprint(*args, **kwargs)
+
+    def trigger_unapproved_media_alert(self, *args, **kwargs):
+        self._check_mirror_trace_availability()
+        return self.mirror_trace.trigger_unapproved_media_alert(*args, **kwargs)
+
+    def trigger_credential_leak_alert(self, *args, **kwargs):
+        self._check_mirror_trace_availability()
+        return self.mirror_trace.trigger_credential_leak_alert(*args, **kwargs)
+
+    def trigger_impersonation_account_alert(self, *args, **kwargs):
+        self._check_mirror_trace_availability()
+        return self.mirror_trace.trigger_impersonation_account_alert(*args, **kwargs)
+
+    def get_mirror_trace_status(self, *args, **kwargs):
+        self._check_mirror_trace_availability()
+        return self.mirror_trace.get_mirror_trace_status(*args, **kwargs)
+
+    # -------------------------------------------------------------------------
+    # WAVE 9: ZERO-HARM INTEGRITY KERNEL (AEGIS-VOW / SENTINEL AZ-056)
+    # -------------------------------------------------------------------------
+    def evaluate_action_intent(self, *args, **kwargs):
+        self._check_aegis_vow_availability()
+        return self.aegis_vow.evaluate_action_intent(*args, **kwargs)
+
+    def get_aegis_status(self, *args, **kwargs):
+        self._check_aegis_vow_availability()
+        return self.aegis_vow.get_aegis_status(*args, **kwargs)
 
 
 # Backward-compatibility alias and singleton instance

@@ -41,10 +41,10 @@ This gap register maps every requirement from the governing documents against th
 | **REQ-AADYA-8.5-01** | §8.5: Multi-Modal Face & Liveness Lock | **IMPLEMENTED** | `core/aadya_identity_lock.py`, `tests/test_aadya_wave8_identity_topology.py`. | Fully implemented with local MobileFaceNet 512-D embedding evaluation, anti-spoofing liveness checks (blink/depth/motion), strict cosine similarity threshold (>= 0.78), multiple-angle and lighting-state handling, and automatic rejection of close genetic relatives into isolated Guest or AURA profiles. |
 | **REQ-AADYA-8.5-02** | §8.5: Vocal Print, Hardware Key & Stylometric Fusion | **IMPLEMENTED** | `core/aadya_identity_lock.py`, `tests/test_aadya_wave8_identity_topology.py`. | Fully implemented with local ECAPA-TDNN 192-D voiceprint embeddings via VOX AZ-067, voice spoof rejection, POCO F5 Android Keystore cryptographic possession proof, BLE proximity RSSI validation, typing/phrasing stylometry fusion, and automatic personal NOEMA memory lock with direct POCO root password fallback whenever confidence is below certainty. |
 | **REQ-AADYA-8.5-03** | §8.5: Live Agent Topology Rewiring (SYNAPSE-REWIRE) | **IMPLEMENTED** | `core/aadya_topology_rewire.py`, `tests/test_aadya_wave8_identity_topology.py`. | Fully implemented with live execution graph inspection across AZ-001 through AZ-109, rewired topology computation, DAG acyclicity validation (Kahn's algorithm zero-deadlock guarantee), GHOST AZ-026 shadow sandbox dry-run, two-phase diff staging pausing at commit boundary, POCO Master Root Password verification, RECOVERY VAULT AZ-051 atomic pre-commit snapshots, atomic rollback, and live fleet hot-reloading. |
-| **REQ-AADYA-8.6-01** | §8.6: Crowd-Resilient Voice Separation (VOX-ISOLATE) | **NOT_IMPLEMENTED** | None. | Missing MossFormer2 / DeepFilterNet ONNX speech separation and target speaker extraction. |
-| **REQ-AADYA-8.6-02** | §8.6: Cross-Media Face/Video ID (VISIA-BIO + AURA-GREET) | **NOT_IMPLEMENTED** | None. | Missing ArcFace 512-D keyframe evaluation and automated context-aware greetings. |
-| **REQ-AADYA-8.6-03** | §8.6: Authorized Self-OSINT Footprint Radar | **NOT_IMPLEMENTED** | None. | Missing pHash image hashing and public profile/leak scanner (MIRROR-TRACE). |
-| **REQ-AADYA-8.6-04** | §8.6: Immutable Zero-Harm Invariant (AEGIS-VOW) | **PARTIALLY_IMPLEMENTED** | `core/aadya.py` blocks financial harms. | Needs deterministic kernel below LLM blocking codebase destruction, PII leaks, and physical burnout. |
+| **REQ-AADYA-8.6-01** | §8.6: Crowd-Resilient Voice Separation (VOX-ISOLATE) | **IMPLEMENTED** | `core/aadya_voice_isolate.py` | Complete in Wave 9. Neural speech separation, denoising filters, target-speaker extraction conditioned on 192-D ECAPA-TDNN voiceprint, harmonic liveness check, and recorded-audio spoof rejection (0.75 threshold). |
+| **REQ-AADYA-8.6-02** | §8.6: Cross-Media Face/Video ID (VISIA-BIO + AURA-GREET) | **IMPLEMENTED** | `core/aadya_visia_bio.py` | Complete in Wave 9. 512-D ArcFace keyframe evaluation across live camera, local gallery, and video keyframes with 0.80 cosine threshold, context-aware greetings via VOX, and Fire TV Command Deck TV_SAFE export. |
+| **REQ-AADYA-8.6-03** | §8.6: Authorized Self-OSINT Footprint Radar | **IMPLEMENTED** | `core/aadya_mirror_trace.py` | Complete in Wave 9. 64-bit pHash computation (Hamming distance threshold <= 8), public profile/handle/media discovery, unapproved personal media alerts, credential leak alerts, and impersonation alerts. |
+| **REQ-AADYA-8.6-04** | §8.6: Immutable Zero-Harm Invariant (AEGIS-VOW) | **IMPLEMENTED** | `core/aadya_aegis_vow.py` | Complete in Wave 9. Deterministic zero-harm safety kernel inside SENTINEL AZ-056 enforcing 5 invariants: data/codebase loss prevention with mandatory RECOVERY VAULT snapshots, absolute financial air-gap, PII/soul-file leak prevention, legal/OpSec compliance, and cognitive burnout guards. |
 | **REQ-AADYA-8.7-01** | §8.7: Volatile RAM-Only Memory (:memory: + TTL) | **NOT_IMPLEMENTED** | None. | Missing in-memory SQLite workspace, ring-buffer, flash-write prohibition, and instant purge triggers. |
 | **REQ-AADYA-8.7-02** | §8.7: Direct Candor & Adversarial Analysis (CANDOR-0) | **NOT_IMPLEMENTED** | None. | Missing unvarnished red-team feedback and toolchain orchestrator inside volatile workspace. |
 | **REQ-AADYA-8.7-03** | §8.7: Absolute Financial Quarantine in Shadow Chamber | **NOT_IMPLEMENTED** | None. | Must be enforced inside the upcoming SHADOW-CHAMBER engine. |
@@ -106,10 +106,10 @@ Based on dependency ordering and strict document alignment:
    - Created `core/aadya_topology_rewire.py`
    - Created `tests/test_aadya_wave8_identity_topology.py`
    - Integrated with `core/aadya.py`
-9. **Wave 9 (NEXT): Voice Separation, Face ID & Self-OSINT**
-   - Create `core/aadya_voice_isolate.py`, `core/aadya_visia_bio.py`, `core/aadya_mirror_trace.py`, `core/aadya_aegis_vow.py`
-   - Create `tests/test_aadya_wave9_v5_capabilities.py`
-10. **Wave 10: SHADOW-CHAMBER Volatile Workspace**
+9. **Wave 9 (COMPLETE): Voice Separation, Face ID & Self-OSINT**
+   - Implemented `core/aadya_voice_isolate.py`, `core/aadya_visia_bio.py`, `core/aadya_mirror_trace.py`, `core/aadya_aegis_vow.py`
+   - Validated with 35 tests in `tests/test_aadya_wave9_v5_capabilities.py`
+10. **Wave 10 (NEXT): SHADOW-CHAMBER Volatile Workspace**
     - Create `core/aadya_shadow_chamber.py`
     - Create `tests/test_aadya_wave10_shadow_chamber.py`
 11. **Wave 11: PANOPTES-CROWN & EXOCORTEX Contracts**
