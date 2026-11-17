@@ -35,8 +35,8 @@ This gap register maps every requirement from the governing documents against th
 | **REQ-AADYA-8.2-03** | §8.2: Financial Quarantine & Sentinel Subordination | **IMPLEMENTED** | `core/aadya.py` (`FinancialActionType`, `FinancialQuarantineViolationError`). | All 10 financial enums and heuristic patterns permanently blocked. |
 | **REQ-AADYA-8.3-01** | §8.3: Sovereign Crown Root Scope & Fleet Hierarchy | **PARTIALLY_IMPLEMENTED** | `core/aadya.py` defines `RANK = 'CROWN-0'`. | Apex command layer above AZ-108/AZ-109 not yet wired to multi-agent dispatch DAGs. |
 | **REQ-AADYA-8.3-02** | §8.3: Staging & Password-Commit Protocol | **IMPLEMENTED** | `core/aadya_sovereign.py`, `tests/test_aadya_wave6_sovereign.py`. | Fully implemented with two-phase staging, exact unified diff generation, SENTINEL AZ-056 Root Commit Challenge, single-use session nonces, Argon2id root password verification contract, RECOVERY VAULT AZ-051 automatic pre-commit snapshots, atomic rollback on failure, worker reload contract for Termux/FastAPI, signed execution receipts emitted to BLACK BOX AZ-014, TV-safe challenge sanitization, and permanent financial quarantine. |
-| **REQ-AADYA-8.4-01** | §8.4: Living Soul File & Deep Subtext Cognition | **NOT_IMPLEMENTED** | None. | Missing encrypted `aadya_soul.md` and pronoun/shorthand subtext resolver against Termux logs. |
-| **REQ-AADYA-8.4-02** | §8.4: Continuous Ambient Vigil & Pre-Staging | **NOT_IMPLEMENTED** | None. | Missing background vigil loop under CHRONOS/VOLT and pre-staging of briefings on Fire TV. |
+| **REQ-AADYA-8.4-01** | §8.4: Living Soul File & Deep Subtext Cognition | **IMPLEMENTED** | `core/aadya_soul_file.py`, `tests/test_aadya_wave7_soul_vigil.py`. | Fully implemented with encrypted local identity profile `aadya_soul.md` (NOEMA SQLCipher/authenticated envelope), 5 core identity categories (communication style, unspoken preferences, academic milestones, project goals, hardware habits), deep subtext cognition (shorthand, pronouns, implicit subtext), Termux logs integration, episodic memory recording, TV-safe boundary validation, and absolute financial quarantine. |
+| **REQ-AADYA-8.4-02** | §8.4: Continuous Ambient Vigil & Pre-Staging | **IMPLEMENTED** | `core/aadya_ambient_vigil.py`, `tests/test_aadya_wave7_soul_vigil.py`. | Fully implemented with battery-safe background vigil loop governed by CHRONOS AZ-015 scheduling and VOLT AZ-076 power awareness, quiet tasking of ORACLE AZ-045, OMNISCIENCE AZ-044, CASSANDRA AZ-012, and GUARDIAN AZ-027, pre-staged briefings and workflows for Fire TV Command Deck, TV-safe payload sanitization directing operator to POCO for root actions, and SHA-256 digest provenance. |
 | **REQ-AADYA-8.4-03** | §8.4: Unrestricted CodeAct & GitHub Reach | **DESIGN_ONLY** | None. | Contracts specified in docs, but no live integration with GENESIS-FORGE/REPO-SCOUT/CODEACT-X. |
 | **REQ-AADYA-8.5-01** | §8.5: Multi-Modal Face & Liveness Lock | **NOT_IMPLEMENTED** | None. | Missing local MobileFaceNet ONNX 512-D embedding interface, liveness checks, and 0.78 threshold. |
 | **REQ-AADYA-8.5-02** | §8.5: Vocal Print, Hardware Key & Stylometric Fusion | **NOT_IMPLEMENTED** | None. | Missing ECAPA-TDNN 192-D voiceprint interface, Keystore possession proof, and low-confidence memory lock. |
@@ -96,10 +96,12 @@ Based on dependency ordering and strict document alignment:
    - Created `core/aadya_sovereign.py`
    - Created `tests/test_aadya_wave6_sovereign.py`
    - Integrated with `core/aadya.py`
-7. **Wave 7 (NEXT): Living Soul File & Ambient Vigil**
-   - Create `core/aadya_soul_file.py`, `core/aadya_ambient_vigil.py`
-   - Create `tests/test_aadya_wave7_soul_vigil.py`
-8. **Wave 8: Multi-Modal Identity Lock & Topology Rewiring**
+7. **Wave 7 (COMPLETE): Living Soul File & Ambient Vigil**
+   - Created `core/aadya_soul_file.py`
+   - Created `core/aadya_ambient_vigil.py`
+   - Created `tests/test_aadya_wave7_soul_vigil.py`
+   - Integrated with `core/aadya.py`
+8. **Wave 8 (NEXT): Multi-Modal Identity Lock & Topology Rewiring**
    - Create `core/aadya_identity_lock.py`, `core/aadya_topology_rewire.py`
    - Create `tests/test_aadya_wave8_identity_topology.py`
 9. **Wave 9: Voice Separation, Face ID & Self-OSINT**

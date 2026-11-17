@@ -188,6 +188,12 @@ class AadyaCrownZero:
         self.sovereign = None
         self.sovereign_initialization_status = "PENDING"
         self.sovereign_initialization_error = None
+        self.soul_file = None
+        self.soul_file_initialization_status = "PENDING"
+        self.soul_file_initialization_error = None
+        self.ambient_vigil = None
+        self.ambient_vigil_initialization_status = "PENDING"
+        self.ambient_vigil_initialization_error = None
         self._ensure_aadya_tables()
 
     def _ensure_aadya_tables(self) -> None:
@@ -745,6 +751,48 @@ class AadyaCrownZero:
                     )
                 except Exception:
                     pass
+
+            try:
+                from core.aadya_soul_file import AadyaSoulFileEngine
+                self.soul_file = AadyaSoulFileEngine(db_path=self.db_path, aadya_core=self)
+                self.soul_file_initialization_status = "INITIALIZED"
+                self.soul_file_initialization_error = None
+            except Exception as sfe:
+                self.soul_file = None
+                self.soul_file_initialization_status = "INITIALIZATION_FAILED"
+                self.soul_file_initialization_error = str(sfe)
+                try:
+                    log_audit_event(
+                        actor="AZ-001_AADYA",
+                        action="SOUL_FILE_INITIALIZATION_FAILED",
+                        target="aadya_soul_file",
+                        result="DEGRADED",
+                        details={"error": str(sfe)},
+                        db_path=self.db_path
+                    )
+                except Exception:
+                    pass
+
+            try:
+                from core.aadya_ambient_vigil import AadyaAmbientVigilEngine
+                self.ambient_vigil = AadyaAmbientVigilEngine(db_path=self.db_path, aadya_core=self, soul_engine=self.soul_file)
+                self.ambient_vigil_initialization_status = "INITIALIZED"
+                self.ambient_vigil_initialization_error = None
+            except Exception as ave:
+                self.ambient_vigil = None
+                self.ambient_vigil_initialization_status = "INITIALIZATION_FAILED"
+                self.ambient_vigil_initialization_error = str(ave)
+                try:
+                    log_audit_event(
+                        actor="AZ-001_AADYA",
+                        action="AMBIENT_VIGIL_INITIALIZATION_FAILED",
+                        target="aadya_ambient_vigil",
+                        result="DEGRADED",
+                        details={"error": str(ave)},
+                        db_path=self.db_path
+                    )
+                except Exception:
+                    pass
         except Exception as e:
             self.is_initialized = False
             self.initialization_status = "INITIALIZATION_FAILED"
@@ -813,6 +861,12 @@ class AadyaCrownZero:
             self.sovereign = None
             self.sovereign_initialization_status = "INITIALIZATION_FAILED"
             self.sovereign_initialization_error = str(e)
+            self.soul_file = None
+            self.soul_file_initialization_status = "INITIALIZATION_FAILED"
+            self.soul_file_initialization_error = str(e)
+            self.ambient_vigil = None
+            self.ambient_vigil_initialization_status = "INITIALIZATION_FAILED"
+            self.ambient_vigil_initialization_error = str(e)
             # Fallback to stderr for persistent local log capture
             import sys
             sys.stderr.write(f"[AADYA_INIT_DEGRADED] Database initialization failed: {e}\n")
@@ -1001,6 +1055,22 @@ class AadyaCrownZero:
         if not self.sovereign or self.sovereign_initialization_status != "INITIALIZED":
             raise RuntimeError(
                 f"AADYA Sovereign Engine is unavailable (status: {self.sovereign_initialization_status}, error: {self.sovereign_initialization_error})"
+            )
+
+    def _check_soul_file_availability(self) -> None:
+        """Validates database and Soul File engine state; raises explicit RuntimeError if unavailable."""
+        self._check_db_health()
+        if not self.soul_file or self.soul_file_initialization_status != "INITIALIZED":
+            raise RuntimeError(
+                f"AADYA Soul File Engine is unavailable (status: {self.soul_file_initialization_status}, error: {self.soul_file_initialization_error})"
+            )
+
+    def _check_ambient_vigil_availability(self) -> None:
+        """Validates database and Ambient Vigil engine state; raises explicit RuntimeError if unavailable."""
+        self._check_db_health()
+        if not self.ambient_vigil or self.ambient_vigil_initialization_status != "INITIALIZED":
+            raise RuntimeError(
+                f"AADYA Ambient Vigil Engine is unavailable (status: {self.ambient_vigil_initialization_status}, error: {self.ambient_vigil_initialization_error})"
             )
 
     # -------------------------------------------------------------------------
@@ -2635,6 +2705,112 @@ class AadyaCrownZero:
     def sanitize_sovereign_challenge_for_tv_export(self, *args, **kwargs):
         self._check_sovereign_availability()
         return self.sovereign.sanitize_challenge_for_tv_export(*args, **kwargs)
+
+    # -------------------------------------------------------------------------
+    # WAVE 7: LIVING SOUL FILE & DEEP SUBTEXT COGNITION
+    # -------------------------------------------------------------------------
+    def get_soul_profile(self, *args, **kwargs):
+        self._check_soul_file_availability()
+        return self.soul_file.get_soul_profile(*args, **kwargs)
+
+    def update_soul_category(self, *args, **kwargs):
+        self._check_soul_file_availability()
+        return self.soul_file.update_soul_category(*args, **kwargs)
+
+    def export_soul_markdown(self, *args, **kwargs):
+        self._check_soul_file_availability()
+        return self.soul_file.export_soul_markdown(*args, **kwargs)
+
+    def write_encrypted_soul_file(self, *args, **kwargs):
+        self._check_soul_file_availability()
+        return self.soul_file.write_encrypted_soul_file(*args, **kwargs)
+
+    def read_encrypted_soul_file(self, *args, **kwargs):
+        self._check_soul_file_availability()
+        return self.soul_file.read_encrypted_soul_file(*args, **kwargs)
+
+    def ingest_termux_log(self, *args, **kwargs):
+        self._check_soul_file_availability()
+        return self.soul_file.ingest_termux_log(*args, **kwargs)
+
+    def get_recent_termux_logs(self, *args, **kwargs):
+        self._check_soul_file_availability()
+        return self.soul_file.get_recent_termux_logs(*args, **kwargs)
+
+    def resolve_subtext(self, *args, **kwargs):
+        self._check_soul_file_availability()
+        return self.soul_file.resolve_subtext(*args, **kwargs)
+
+    def get_noema_status(self, *args, **kwargs):
+        self._check_soul_file_availability()
+        return self.soul_file.get_noema_status(*args, **kwargs)
+
+    # -------------------------------------------------------------------------
+    # WAVE 7: CONTINUOUS AMBIENT VIGIL & PRE-STAGING
+    # -------------------------------------------------------------------------
+    def run_vigil_cycle(self, *args, **kwargs):
+        self._check_ambient_vigil_availability()
+        return self.ambient_vigil.run_vigil_cycle(*args, **kwargs)
+
+    def get_vigil_schedule(self, *args, **kwargs):
+        self._check_ambient_vigil_availability()
+        return self.ambient_vigil.get_vigil_schedule(*args, **kwargs)
+
+    def get_power_awareness_status(self, *args, **kwargs):
+        self._check_ambient_vigil_availability()
+        return self.ambient_vigil.get_power_awareness_status(*args, **kwargs)
+
+    def set_simulated_power_state(self, *args, **kwargs):
+        self._check_ambient_vigil_availability()
+        return self.ambient_vigil.set_simulated_power_state(*args, **kwargs)
+
+    def monitor_research_topics(self, *args, **kwargs):
+        self._check_ambient_vigil_availability()
+        return self.ambient_vigil.monitor_research_topics(*args, **kwargs)
+
+    def add_research_topic(self, *args, **kwargs):
+        self._check_ambient_vigil_availability()
+        return self.ambient_vigil.add_research_topic(*args, **kwargs)
+
+    def monitor_active_deadlines(self, *args, **kwargs):
+        self._check_ambient_vigil_availability()
+        return self.ambient_vigil.monitor_active_deadlines(*args, **kwargs)
+
+    def monitor_security_posture(self, *args, **kwargs):
+        self._check_ambient_vigil_availability()
+        return self.ambient_vigil.monitor_security_posture(*args, **kwargs)
+
+    def pre_stage_briefing(self, *args, **kwargs):
+        self._check_ambient_vigil_availability()
+        return self.ambient_vigil.pre_stage_briefing(*args, **kwargs)
+
+    def prepare_firetv_deck_payload(self, *args, **kwargs):
+        self._check_ambient_vigil_availability()
+        return self.ambient_vigil.prepare_firetv_deck_payload(*args, **kwargs)
+
+    def get_chronos_vigil_status(self, *args, **kwargs):
+        self._check_ambient_vigil_availability()
+        return self.ambient_vigil.get_chronos_vigil_status(*args, **kwargs)
+
+    def get_volt_status(self, *args, **kwargs):
+        self._check_ambient_vigil_availability()
+        return self.ambient_vigil.get_volt_status(*args, **kwargs)
+
+    def get_oracle_status(self, *args, **kwargs):
+        self._check_ambient_vigil_availability()
+        return self.ambient_vigil.get_oracle_status(*args, **kwargs)
+
+    def get_cassandra_status(self, *args, **kwargs):
+        self._check_ambient_vigil_availability()
+        return self.ambient_vigil.get_cassandra_status(*args, **kwargs)
+
+    def get_omniscience_status(self, *args, **kwargs):
+        self._check_ambient_vigil_availability()
+        return self.ambient_vigil.get_omniscience_status(*args, **kwargs)
+
+    def get_guardian_status(self, *args, **kwargs):
+        self._check_ambient_vigil_availability()
+        return self.ambient_vigil.get_guardian_status(*args, **kwargs)
 
 
 # Backward-compatibility alias and singleton instance
