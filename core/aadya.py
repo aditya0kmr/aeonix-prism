@@ -227,6 +227,9 @@ class AadyaCrownZero:
         self.activation_execution = None
         self.activation_execution_initialization_status = "PENDING"
         self.activation_execution_initialization_error = None
+        self.handoff_certification = None
+        self.handoff_certification_initialization_status = "PENDING"
+        self.handoff_certification_initialization_error = None
         self._ensure_aadya_tables()
 
     def _ensure_aadya_tables(self) -> None:
@@ -1061,6 +1064,30 @@ class AadyaCrownZero:
                     )
                 except Exception:
                     pass
+
+            try:
+                from core.aadya_certification import AadyaPhysicalHandoffCertificationEngine
+                self.handoff_certification = AadyaPhysicalHandoffCertificationEngine(
+                    db_path=self.db_path,
+                    parent_crown_zero=self
+                )
+                self.handoff_certification_initialization_status = self.handoff_certification.initialization_status
+                self.handoff_certification_initialization_error = self.handoff_certification.init_error
+            except Exception as hce:
+                self.handoff_certification = None
+                self.handoff_certification_initialization_status = "INITIALIZATION_FAILED"
+                self.handoff_certification_initialization_error = str(hce)
+                try:
+                    log_audit_event(
+                        actor="AZ-001_AADYA",
+                        action="HANDOFF_CERTIFICATION_INITIALIZATION_FAILED",
+                        target="aadya_handoff_certification",
+                        result="DEGRADED",
+                        details={"error": str(hce)},
+                        db_path=self.db_path
+                    )
+                except Exception:
+                    pass
         except Exception as e:
             self.is_initialized = False
             self.initialization_status = "INITIALIZATION_FAILED"
@@ -1168,6 +1195,9 @@ class AadyaCrownZero:
             self.activation_execution = None
             self.activation_execution_initialization_status = "INITIALIZATION_FAILED"
             self.activation_execution_initialization_error = str(e)
+            self.handoff_certification = None
+            self.handoff_certification_initialization_status = "INITIALIZATION_FAILED"
+            self.handoff_certification_initialization_error = str(e)
             # Fallback to stderr for persistent local log capture
             import sys
             sys.stderr.write(f"[AADYA_INIT_DEGRADED] Database initialization failed: {e}\n")
@@ -1460,6 +1490,14 @@ class AadyaCrownZero:
         if not self.activation_execution or self.activation_execution_initialization_status != "INITIALIZED":
             raise RuntimeError(
                 f"AADYA Activation Execution Engine is unavailable (status: {self.activation_execution_initialization_status}, error: {self.activation_execution_initialization_error})"
+            )
+
+    def _check_handoff_certification_availability(self) -> None:
+        """Validates database and handoff certification engine state; raises explicit RuntimeError if unavailable."""
+        self._check_db_health()
+        if not self.handoff_certification or self.handoff_certification_initialization_status != "INITIALIZED":
+            raise RuntimeError(
+                f"AADYA Physical Handoff Certification Engine is unavailable (status: {self.handoff_certification_initialization_status}, error: {self.handoff_certification_initialization_error})"
             )
 
     # -------------------------------------------------------------------------
@@ -3667,6 +3705,25 @@ class AadyaCrownZero:
     def check_activation_execution_safety_invariants(self, *args, **kwargs):
         self._check_activation_execution_availability()
         return self.activation_execution.check_safety_invariants(*args, **kwargs)
+
+    # -------------------------------------------------------------------------
+    # Wave 15: Full System Integration & Physical Handoff Readiness Certification
+    # -------------------------------------------------------------------------
+    def certify_physical_handoff(self, *args, **kwargs):
+        self._check_handoff_certification_availability()
+        return self.handoff_certification.certify_physical_handoff(*args, **kwargs)
+
+    def generate_operator_handoff_package(self, *args, **kwargs):
+        self._check_handoff_certification_availability()
+        return self.handoff_certification.generate_operator_handoff_package(*args, **kwargs)
+
+    def validate_system_component_inventory(self, *args, **kwargs):
+        self._check_handoff_certification_availability()
+        return self.handoff_certification.validate_component_inventory(*args, **kwargs)
+
+    def evaluate_physical_readiness(self, *args, **kwargs):
+        self._check_handoff_certification_availability()
+        return self.handoff_certification.evaluate_physical_readiness(*args, **kwargs)
 
 
 # Backward-compatibility alias and singleton instance

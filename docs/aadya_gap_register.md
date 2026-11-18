@@ -63,6 +63,7 @@ This gap register maps every requirement from the governing documents against th
 | **REQ-AADYA-AURORA-05** | §4, §16B: TV Security Invariant: No Protected Approve | **IMPLEMENTED** | `aether-launcher`: `AadyaWorkspaceStateModel.java`, `view_workspace_aadya.xml`. | Enforces TV read/inspect/deny/pause-only invariant. TV client offers NO protected approve action; operators are strictly directed to POCO sovereign device. |
 | **REQ-AADYA-8.10-01** | §8.10, Stage 15: Controlled First Local Activation Runbook | **IMPLEMENTED** | `core/aadya_activation_runbook.py` | Complete in Wave 13. Phased 7-stage runbook generator (pre-flight, service startup, health verification, voice smoke, TV surface readiness, POCO escalation check, rollback point), mandatory digest-bound operator approval gates, absolute financial air-gap, privacy quarantine, single-speaker voice mutex, audit-chain continuity, RAM guard monitoring, and dry-run execution boundary without real activation. |
 | **REQ-AADYA-8.10-02** | §8.10, Stage 15: Controlled Local Activation Operational Execution | **IMPLEMENTED** | `core/aadya_activation_execution.py` | Complete in Wave 14. Phased operator-initiated execution controller validating Wave 13 plans, strictly enforcing phase sequence, per-phase digest-bound approvals, non-replayed nonces, RECOVERY VAULT automatic rollback checkpoints, financial air-gap, privacy quarantine, voice mutex, audit-chain integrity, and RAM guard. |
+| **REQ-AADYA-8.10-03** | §8.10, Stage 15: Full System Integration & Physical Handoff Readiness Certification | **IMPLEMENTED** | `core/aadya_certification.py` | Complete in Wave 15. Final certification and physical-handoff readiness layer for AADYA AZ-001 Crown-0. Validates all Wave 1–14 components, all 8 safety invariants, 16 physical prerequisites, and recorded test evidence. Produces deterministic certification reports, SHA-256 digests, and complete operator handoff packages with zero real activation execution. |
 
 ---
 
@@ -126,4 +127,7 @@ Based on dependency ordering and strict document alignment:
 14. **Wave 14 (COMPLETE): Controlled Local Activation Operational Execution (Operator-Initiated)**
     - Implemented `core/aadya_activation_execution.py`
     - Validated with 32 tests in `tests/test_aadya_wave14_activation_execution.py`
-15. **Wave 15 (NEXT): Full System Integration & Physical Handoff Readiness Certification**
+15. **Wave 15 (COMPLETE): Full System Integration & Physical Handoff Readiness Certification**
+    - Implemented `core/aadya_certification.py` (`AadyaPhysicalHandoffCertificationEngine`, `PhysicalHandoffStatus`)
+    - Validated with 36 tests in `tests/test_aadya_wave15_certification.py`
+    - Full system integration readiness, deterministic certification reports, SHA-256 digests, and operator handoff package generator with absolute dry-run execution boundary.
