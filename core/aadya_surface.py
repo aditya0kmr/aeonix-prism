@@ -24,6 +24,7 @@ Architectural Invariants & Privacy Rules:
 - Permanent financial quarantine: zero financial data or controls on TV.
 """
 
+import os
 import time
 import json
 import uuid
@@ -907,3 +908,210 @@ class AadyaSurfaceEngine:
             "comment": clean_comment,
             "created_at": now
         }
+
+
+def get_truthful_voice_stt_status() -> Dict[str, Any]:
+    """
+    Truthful Voice STT Asset/Runtime status evaluator.
+    Never calls models LOADED merely because files exist.
+    Does not load models or run audio to evaluate status.
+    """
+    base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    whisper_bin = os.path.join(base_dir, "bin", "whisper-cli")
+    models_dir = os.path.join(base_dir, "models")
+    default_en = os.path.join(models_dir, "ggml-tiny.en.bin")
+    default_multi = os.path.join(models_dir, "ggml-tiny.bin")
+
+    bin_installed = os.path.isfile(whisper_bin) and os.access(whisper_bin, os.X_OK)
+    en_model_present = os.path.isfile(default_en)
+    multi_model_present = os.path.isfile(default_multi)
+    assets_present = bin_installed and (en_model_present or multi_model_present)
+
+    # Truthful label distinguishing on-disk presence from running execution
+    if assets_present:
+        stt_label = "ASSETS_PRESENT_RUNTIME_UNVERIFIED"
+    elif bin_installed:
+        stt_label = "MODEL_WEIGHTS_MISSING"
+    elif en_model_present or multi_model_present:
+        stt_label = "WHISPER_BIN_MISSING"
+    else:
+        stt_label = "UNCONFIGURED_MISSING_ASSETS"
+
+    return {
+        "stt_status": stt_label,
+        "runtime_state": "STANDBY_NOT_ACTIVE",
+        "bin_installed": bin_installed,
+        "model_files_present": (en_model_present or multi_model_present)
+    }
+
+
+def build_aadya_state_telemetry(
+    db_path: Optional[str] = None,
+    is_guest: bool = False,
+    include_cards: bool = True
+) -> Dict[str, Any]:
+    """
+    Constructs a minimal, privacy-bounded, truthful aadya_state event payload.
+    Adheres strictly to AZ-001 Crown-0 Root Architecture and Blueprint Section 12.
+    """
+    from core.db import DB_PATH, query_db, get_connection
+    target_db = db_path or DB_PATH
+
+    observed_at = time.time()
+    iso_time = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(observed_at))
+    event_id = f"evt_aadya_{int(observed_at)}_{uuid.uuid4().hex[:8]}"
+
+    # 1. Component Availability from actual singleton state if available
+    component_init: Dict[str, str] = {}
+    try:
+        from core.aadya import aadya
+        cz_init = getattr(aadya, "is_initialized", False)
+        component_init["crown_zero"] = "INITIALIZED" if cz_init else "UNINITIALIZED"
+
+        surf = getattr(aadya, "surface", None)
+        surf_init = getattr(surf, "is_initialized", False) if surf else False
+        component_init["surface_engine"] = "INITIALIZED" if surf_init else "UNINITIALIZED"
+    except Exception:
+        component_init["crown_zero"] = "UNKNOWN"
+        component_init["surface_engine"] = "UNKNOWN"
+
+    degraded_reasons: List[str] = []
+
+    # 2. Scoped Audit Verification (Sample last 10 rows)
+    audit_chain_status = "AUDIT_STATUS_UNKNOWN"
+    latest_audit_id = None
+    try:
+        conn = get_connection(target_db, allow_maintenance=True)
+        try:
+            cur = conn.cursor()
+            rows = cur.execute(
+                "SELECT id, previous_hash, current_hash FROM audit_log ORDER BY id DESC LIMIT 10"
+            ).fetchall()
+            if rows:
+                latest_audit_id = rows[0][0]
+                rows_asc = list(reversed(rows))
+                chain_ok = True
+                for i in range(1, len(rows_asc)):
+                    if rows_asc[i][1] != rows_asc[i - 1][2]:
+                        chain_ok = False
+                        break
+                if chain_ok:
+                    audit_chain_status = "RECENT_SAMPLE_VERIFIED_10"
+                else:
+                    audit_chain_status = "SAMPLE_HASH_MISMATCH"
+                    degraded_reasons.append("Audit Verification Sample Failed")
+            else:
+                audit_chain_status = "EMPTY"
+        finally:
+            conn.close()
+    except Exception:
+        audit_chain_status = "UNAVAILABLE"
+        degraded_reasons.append("Audit Query Failed")
+
+    # Conservative Glass Telemetry Policy: Omit restricted approval queries from the wire payload
+    # for this slice to guarantee 100% safety across Owner and Guest display alike.
+
+    # 4. Active Missions Count Query
+    active_missions: Any = "UNAVAILABLE"
+    try:
+        r_m = query_db(
+            "SELECT COUNT(*) FROM aadya_missions WHERE status IN ('RUNNING', 'IN_PROGRESS', 'EXECUTING');",
+            db_path=target_db
+        )
+        c_m = r_m[0][0] if r_m else 0
+        r_legacy = query_db(
+            "SELECT COUNT(*) FROM missions WHERE status IN ('RUNNING', 'IN_PROGRESS', 'EXECUTING');",
+            db_path=target_db
+        )
+        c_leg = r_legacy[0][0] if r_legacy else 0
+        active_missions = int(c_m + c_leg)
+    except Exception:
+        active_missions = "UNAVAILABLE"
+        degraded_reasons.append("Missions Query Failed")
+
+    # 5. Truthful Voice Status
+    voice_info = get_truthful_voice_stt_status()
+
+    # Determine Operational State
+    if degraded_reasons:
+        operational_state = "DEGRADED"
+    else:
+        operational_state = "NOMINAL"
+
+    # 6. Minimal TV-Safe Cards (Conservative Glass Policy: Safe for both Owner and Guest)
+    # Strictly omit restricted approval counts, source-count breakdowns, and escalation cards
+    cards: List[Dict[str, Any]] = []
+    if include_cards:
+        # System Health Card
+        health_summary = (
+            f"Core state: {operational_state}. Audit status: {audit_chain_status}."
+        )
+        if degraded_reasons:
+            health_summary += f" Degraded: {', '.join(degraded_reasons[:2])}."
+        cards.append({
+            "card_id": f"card_health_{uuid.uuid4().hex[:8]}",
+            "card_type": "health_alert",
+            "title": "System Notice: Telemetry Baseline",
+            "summary": sanitize_tv_summary(health_summary, max_len=140),
+            "priority": "HIGH" if operational_state == "DEGRADED" else "NORMAL",
+            "privacy_tier": ContextPrivacyTier.TV_SAFE.value,
+            "timestamp": observed_at,
+            "details": {
+                "operational_state": operational_state,
+                "audit_state": audit_chain_status
+            }
+        })
+
+    telemetry = {
+        "type": "aadya_state",
+        "schema_version": "1.0",
+        "event_id": event_id,
+        "owner_id": "AZ-001",
+        "role": "Personal Intelligence",
+        "observed_at": iso_time,
+        "observed_timestamp": observed_at,
+        "operational_state": operational_state,
+        "degraded_reasons": degraded_reasons,
+        "component_availability": component_init,
+        "active_missions": active_missions,
+        "audit_verification": {
+            "status": audit_chain_status,
+            "scope": "RECENT_10_ROWS",
+            "latest_audit_id": latest_audit_id
+        },
+        "voice_subsystem": voice_info,
+        "tv_safe": True,
+        "cards": cards
+    }
+
+    # Validate output against privacy invariants
+    _assert_aadya_state_safety(telemetry)
+    return telemetry
+
+
+def _assert_aadya_state_safety(payload: Dict[str, Any]) -> None:
+    """
+    Enforces server-side privacy filtering and field restrictions for aadya_state.
+    Validates field lengths, types, and absence of forbidden patterns.
+    """
+    if payload.get("type") != "aadya_state":
+        raise PrivacyViolationError("Invalid event type for aadya_state")
+    if payload.get("owner_id") != "AZ-001":
+        raise PrivacyViolationError("owner_id must be AZ-001")
+
+    serialized = json.dumps(payload)
+    if len(serialized) > 32768:
+        raise PrivacyViolationError(f"aadya_state payload exceeds 32 KiB safety limit: {len(serialized)} bytes")
+
+    if "/data/data/" in serialized or "/home/" in serialized:
+        raise PrivacyViolationError("Internal filesystem path leaked in aadya_state")
+    if "OPERATOR_ONLY" in serialized or "SOVEREIGN_VAULT_RESTRICTED" in serialized:
+        raise PrivacyViolationError("Private tier marker leaked in aadya_state")
+
+    lowered = serialized.lower()
+    for pat in FORBIDDEN_KEY_PATTERNS:
+        # Allow benign card-type or state matches, but reject key/payload leaks
+        if f'"{pat}"' in lowered:
+            raise PrivacyViolationError(f"Forbidden key pattern found in aadya_state payload: {pat}")
+
+    _verify_surface_non_financial(payload)

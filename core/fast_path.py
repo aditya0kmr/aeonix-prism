@@ -43,6 +43,13 @@ COMMAND_TRIGGERS = {
     "mode_surface": [
         "living surface", "home screen", "main screen", "ambient mode"
     ],
+    # Reflex UI lane: surface-only display switches (no consequential action).
+    "mode_workspace": [
+        "workspace mode", "switch to workspace", "work mode", "productivity mode"
+    ],
+    "mode_entertainment": [
+        "entertainment mode", "switch to entertainment", "movie mode", "leisure mode"
+    ],
     "live_link_check": [
         "live link check", "transport verification", "ping tv", "link check"
     ],

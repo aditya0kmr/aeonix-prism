@@ -167,12 +167,21 @@ def synthesize_speech(
         try:
             import sherpa_onnx
         except ImportError:
+            import ctypes
             candidate_sites = [
+                os.path.expanduser("~/.local/lib/python3.14/site-packages"),
                 "/data/data/com.termux/files/home/.gemini/antigravity-cli/brain/7277f13d-e50c-4810-8794-5b8db9a44160/scratch/p1_2_tts/venv/lib/python3.14/site-packages",
             ]
             for cs in candidate_sites:
-                if os.path.isdir(cs) and cs not in sys.path:
-                    sys.path.insert(0, cs)
+                if os.path.isdir(cs):
+                    if cs not in sys.path:
+                        sys.path.insert(0, cs)
+                    so_path = os.path.join(cs, "sherpa_onnx", "lib", "libonnxruntime.so")
+                    if os.path.exists(so_path):
+                        try:
+                            ctypes.CDLL(so_path)
+                        except Exception:
+                            pass
             import sherpa_onnx
 
         # Step 4: Model Configuration

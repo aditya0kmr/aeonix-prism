@@ -17,7 +17,7 @@ python3 -c "from aeonix.core.db import init_database; init_database(); print('Va
 echo "🚀 [3/3] Launching ÆONIX PRISM Core Server..."
 # Sovereign Default-Deny: Bind strictly to localhost (127.0.0.1) unless operator explicitly configures AEONIX_BIND_HOST
 BIND_HOST="${AEONIX_BIND_HOST:-127.0.0.1}"
-RAW_PORT="${AEONIX_PORT:-8080}"
+RAW_PORT="${AEONIX_PORT:-8443}"
 
 # Validate port is numeric and within 1-65535
 if ! [[ "${RAW_PORT}" =~ ^[0-9]+$ ]] || [ "${RAW_PORT}" -lt 1 ] || [ "${RAW_PORT}" -gt 65535 ]; then

@@ -170,8 +170,10 @@ class TestVoiceProtocol(unittest.TestCase):
                 "message_id": "test-live-1"
             })
 
-            # Server should send voice_audio_start control frame
+            # Server should send voice_audio_start control frame (may be preceded by initial telemetry)
             start_frame = websocket.receive_json()
+            if start_frame.get("type") == "aadya_state":
+                start_frame = websocket.receive_json()
             self.assertEqual(start_frame["type"], "voice_audio_start")
             self.assertEqual(start_frame["message_id"], "test-live-1")
             self.assertEqual(start_frame["encoding"], "pcm_s16le")

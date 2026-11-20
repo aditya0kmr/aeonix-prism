@@ -42,13 +42,18 @@ def get_memory_info() -> Dict[str, int]:
     return meminfo
 
 def get_child_process_count() -> int:
-    """Returns number of child processes for the current user to prevent Android Phantom Process limits."""
+    """Returns number of child processes for the current process/service to prevent Android Phantom Process limits."""
     try:
-        res = subprocess.run(["ps", "-u", str(os.getuid())], capture_output=True, text=True)
-        lines = [l for l in res.stdout.strip().split("\n") if l]
-        return max(0, len(lines) - 1)
+        pid = os.getpid()
+        res = subprocess.run(["ps", "-eo", "pid,ppid"], capture_output=True, text=True)
+        children = 0
+        for line in res.stdout.strip().split("\n")[1:]:
+            parts = line.split()
+            if len(parts) >= 2 and parts[1] == str(pid):
+                children += 1
+        return children
     except Exception:
-        return 1
+        return 0
 
 def check_ram_guard(threshold_kb: int = 800000) -> Dict[str, Any]:
     """

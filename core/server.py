@@ -1,7 +1,9 @@
 import sys
 import os
-sys.path.insert(0, "/data/data/com.termux/files/home/aeonix")
-sys.path.insert(0, "/data/data/com.termux/files/home")
+# Resolve imports from the canonical aeonix-prism repo, never the archived `aeonix` copy.
+_PRISM_ROOT = "/data/data/com.termux/files/home/aeonix-prism"
+if os.path.isdir(_PRISM_ROOT) and _PRISM_ROOT not in sys.path:
+    sys.path.insert(0, _PRISM_ROOT)
 import json
 import time
 import asyncio
@@ -60,7 +62,6 @@ from aeonix.core.council import convene_council_session
 from aeonix.core.ptt import PocoPttController
 from aeonix.ui.ptt_console import get_ptt_console_html
 from aeonix.core.voice_pipeline import process_voice_pipeline, get_queue_manager
-from aeonix.core.llama_runner import llama_runner
 
 _ptt_controller = PocoPttController(db_path=os.environ.get("AEONIX_DB_PATH"))
 _ptt_start_history: List[float] = []
@@ -90,6 +91,14 @@ def get_request_identity(request) -> Tuple[str, str]:
 
 # Connected Fire TV and client WebSockets with authenticated identity metadata
 active_connections: Set[WebSocket] = set()
+
+# Reflex lane: only these surface targets may be pushed to the TV as UI_COMMAND.
+_UI_COMMAND_TABS = {
+    "home": "HOME", "directory": "DIRECTORY", "aadya": "AADYA",
+    "apps": "APPLICATIONS", "media": "MEDIA", "oracle": "ORACLE",
+    "forge": "FORGE", "sentinel": "SENTINEL", "noema": "NOEMA",
+    "system": "SYSTEM",
+}
 active_terminals: Dict[WebSocket, Dict[str, Any]] = {}
 
 # PTT Voice Response concurrency and ownership manager (enforces strict one-response-at-a-time execution)
@@ -417,6 +426,17 @@ async def process_intent_pipeline(
                 "speech": intent_result.get("speech", ""),
                 **intent_result["layout_intent"]
             })
+
+        # Reflex UI lane: surface-only commands, never consequential actions.
+        ui_cmd = intent_result.get("ui_command")
+        if not ui_cmd and action_name.startswith("mode_"):
+            mode = action_name[len("mode_"):]
+            if mode in ("workspace", "entertainment"):
+                ui_cmd = {"command": "display", "mode": mode}
+            elif mode in _UI_COMMAND_TABS:
+                ui_cmd = {"command": "navigate", "tab": _UI_COMMAND_TABS[mode]}
+        if ui_cmd:
+            await broadcast_message({"type": "ui_command", **ui_cmd})
 
         return intent_result
 
@@ -1068,6 +1088,13 @@ async def websocket_endpoint(websocket: WebSocket):
     voice_test_executed = False
 
     # Send initial Living Surface Layout Intent
+    try:
+        from core.aadya_surface import get_truthful_voice_stt_status, build_aadya_state_telemetry
+    except ImportError:
+        from aeonix.core.aadya_surface import get_truthful_voice_stt_status, build_aadya_state_telemetry
+    voice_status_info = get_truthful_voice_stt_status()
+    is_guest = (ws_role == ROLE_FIRETV_GUEST) if "ROLE_FIRETV_GUEST" in globals() else (ws_role == "guest")
+
     await websocket.send_text(json.dumps({
         "type": "layout_update",
         "screen": "living_surface",
@@ -1078,9 +1105,33 @@ async def websocket_endpoint(websocket: WebSocket):
             "mode": "Sovereign Glass Terminal",
             "device": ws_device,
             "role": ws_role,
-            "voice_stt": "READY (100% OFFLINE)"
+            "voice_stt": voice_status_info.get("stt_status", "STANDBY")
         }
     }))
+
+    # Send initial genuine AADYA AZ-001 state telemetry snapshot
+    try:
+        initial_aadya_state = build_aadya_state_telemetry(is_guest=is_guest)
+        await websocket.send_text(json.dumps(initial_aadya_state))
+    except Exception as state_err:
+        print(f"[WS AADYA State Error]: {state_err}")
+
+    # Bounded periodic telemetry refresh task (10s interval, single task per connection)
+    telemetry_send_lock = asyncio.Lock()
+    async def periodic_aadya_telemetry_loop():
+        try:
+            while True:
+                await asyncio.sleep(10.0)
+                try:
+                    telemetry_data = build_aadya_state_telemetry(is_guest=is_guest)
+                    async with telemetry_send_lock:
+                        await websocket.send_text(json.dumps(telemetry_data))
+                except Exception as t_err:
+                    print(f"[WS Periodic AADYA Telemetry Error]: {t_err}")
+        except asyncio.CancelledError:
+            pass
+
+    telemetry_task = asyncio.create_task(periodic_aadya_telemetry_loop())
 
     try:
         while True:
@@ -1195,10 +1246,20 @@ async def websocket_endpoint(websocket: WebSocket):
             except Exception as loop_err:
                 print(f"[WS Loop Error]: {loop_err}")
     except WebSocketDisconnect:
+        telemetry_task.cancel()
+        try:
+            await telemetry_task
+        except asyncio.CancelledError:
+            pass
         active_connections.discard(websocket)
         active_terminals.pop(websocket, None)
         log_audit_event("GLASS_TERMINAL", "disconnect", "websocket", "ok", {})
     except Exception as ws_err:
+        telemetry_task.cancel()
+        try:
+            await telemetry_task
+        except asyncio.CancelledError:
+            pass
         print(f"[WS Connection Error]: {ws_err}")
         active_connections.discard(websocket)
         active_terminals.pop(websocket, None)
@@ -1772,6 +1833,40 @@ async def get_agents_roster(request):
     except Exception as e:
         return JSONResponse({"error": str(e)}, status_code=500)
 
+async def get_skills_registry(request):
+    try:
+        try:
+            from core.skills_registry import skills_registry
+        except ImportError:
+            from aeonix.core.skills_registry import skills_registry
+        matrix = skills_registry.get_agent_skill_matrix()
+        return JSONResponse({"success": True, "skills": matrix})
+    except Exception as e:
+        return JSONResponse({"error": str(e)}, status_code=500)
+
+async def get_skills_search(request):
+    try:
+        query = request.query_params.get("q", "")
+        try:
+            from core.skills_registry import skills_registry
+        except ImportError:
+            from aeonix.core.skills_registry import skills_registry
+        matches = skills_registry.search_skills(query)
+        return JSONResponse({"success": True, "query": query, "matches": matches, "count": len(matches)})
+    except Exception as e:
+        return JSONResponse({"error": str(e)}, status_code=500)
+
+async def get_repos_status(request):
+    try:
+        try:
+            from core.skills_registry import skills_registry
+        except ImportError:
+            from aeonix.core.skills_registry import skills_registry
+        repos = skills_registry.get_repo_telemetry()
+        return JSONResponse({"success": True, "repositories": repos})
+    except Exception as e:
+        return JSONResponse({"error": str(e)}, status_code=500)
+
 async def post_agents_dispatch(request):
     try:
         body = await request.json()
@@ -2269,6 +2364,9 @@ app = Starlette(
         Route("/api/trust/kill-switch", post_trust_kill_switch, methods=["POST"]),
         Route("/api/agents/roster", get_agents_roster, methods=["GET"]),
         Route("/api/agents/dispatch", post_agents_dispatch, methods=["POST"]),
+        Route("/api/skills/registry", get_skills_registry, methods=["GET"]),
+        Route("/api/skills/search", get_skills_search, methods=["GET"]),
+        Route("/api/repos/status", get_repos_status, methods=["GET"]),
         Route("/api/advanced/paradox", post_advanced_paradox, methods=["POST"]),
         Route("/api/advanced/ghost", get_advanced_ghost, methods=["GET"]),
         Route("/api/advanced/chronoscope", get_advanced_chronoscope, methods=["GET"]),
