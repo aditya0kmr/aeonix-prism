@@ -503,6 +503,22 @@ async def post_intent(request):
     except Exception as e:
         return JSONResponse({"error": str(e)}, status_code=500)
 
+async def post_glass_ui_command(request):
+    """Reflex lane: broadcasts a native UI command directly to all connected Glass terminals (<50ms)."""
+    try:
+        auth_role, caller = get_request_identity(request)
+        if auth_role not in (ROLE_POCO_CORE, ROLE_FIRETV_GLASS):
+            return JSONResponse({"error": "Unauthorized"}, status_code=401)
+        body = await request.json()
+        command = body.get("command")
+        if not command:
+            return JSONResponse({"error": "Missing command"}, status_code=400)
+        ui_msg = {"type": "ui_command", **body}
+        await broadcast_message(ui_msg)
+        return JSONResponse({"success": True, "dispatched": ui_msg})
+    except Exception as e:
+        return JSONResponse({"error": str(e)}, status_code=500)
+
 async def post_voice_transcribe(request):
     """Processes uploaded raw PCM or WAV audio and returns offline transcription via async worker."""
     try:
@@ -1241,6 +1257,8 @@ async def websocket_endpoint(websocket: WebSocket):
                             wav_source = buf.getvalue()
                         msg_id = msg.get("message_id")
                         await stream_voice_audio(websocket, wav_source, message_id=msg_id)
+                elif msg_type == "ui_command":
+                    await broadcast_message(msg)
             except json.JSONDecodeError:
                 pass
             except Exception as loop_err:
@@ -2154,6 +2172,7 @@ FIRETV_ALLOWED_ENDPOINTS = {
     ("GET", "/api/sentinel/pending"),
     ("POST", "/api/sentinel/resolve"),
     ("POST", "/api/intent"),
+    ("POST", "/api/glass/ui_command"),
     ("POST", "/api/voice/transcribe"),
     ("GET", "/api/voice/model"),
     ("GET", "/api/lumen/surface"),
@@ -2316,6 +2335,7 @@ app = Starlette(
         Route("/api/memory/recall", get_memories, methods=["GET"]),
         Route("/api/briefing", get_briefing, methods=["GET"]),
         Route("/api/intent", post_intent, methods=["POST"]),
+        Route("/api/glass/ui_command", post_glass_ui_command, methods=["POST"]),
         Route("/api/voice/transcribe", post_voice_transcribe, methods=["POST"]),
         Route("/api/voice/pipeline", post_voice_pipeline, methods=["POST"]),
         Route("/api/voice/process", post_voice_pipeline, methods=["POST"]),
