@@ -1063,6 +1063,30 @@ async def post_reconcile_mission(request):
     except Exception as e:
         return JSONResponse({"error": str(e)}, status_code=500)
 
+async def get_api_force_multipliers(request):
+    """Returns the 10 System-Wide Force Multipliers from GitHub Integration spec."""
+    try:
+        from core.fleet_superpowers import get_force_multipliers
+    except ImportError:
+        from aeonix.core.fleet_superpowers import get_force_multipliers
+    return JSONResponse({"success": True, "force_multipliers": get_force_multipliers()})
+
+async def get_api_frontier_superpowers(request):
+    """Returns the 10 Frontier-Grade Autonomous Superpowers from GitHub Integration spec."""
+    try:
+        from core.fleet_superpowers import get_frontier_superpowers
+    except ImportError:
+        from aeonix.core.fleet_superpowers import get_frontier_superpowers
+    return JSONResponse({"success": True, "frontier_superpowers": get_frontier_superpowers()})
+
+async def get_api_fleet_matrix(request):
+    """Returns unified capability matrix across 109 agents, skills, and fleet superpowers."""
+    try:
+        from core.fleet_superpowers import get_fleet_matrix
+    except ImportError:
+        from aeonix.core.fleet_superpowers import get_fleet_matrix
+    return JSONResponse(get_fleet_matrix())
+
 async def websocket_endpoint(websocket: WebSocket):
     # Strictly reject query parameter tokens to eliminate URL token exposure
     if "token" in websocket.query_params:
@@ -2193,6 +2217,9 @@ FIRETV_ALLOWED_ENDPOINTS = {
     ("GET", "/api/chronos/timeline"),
     ("GET", "/missions"),
     ("GET", "/api/missions"),
+    ("GET", "/api/fleet/force-multipliers"),
+    ("GET", "/api/fleet/superpowers"),
+    ("GET", "/api/fleet/matrix"),
 }
 
 AGENT_ALLOWED_ENDPOINTS = {
@@ -2422,6 +2449,9 @@ app = Starlette(
         Route("/api/ptt/start", post_api_ptt_start, methods=["POST"]),
         Route("/api/ptt/stop", post_api_ptt_stop, methods=["POST"]),
         Route("/api/ptt/status", get_api_ptt_status, methods=["GET"]),
+        Route("/api/fleet/force-multipliers", get_api_force_multipliers, methods=["GET"]),
+        Route("/api/fleet/superpowers", get_api_frontier_superpowers, methods=["GET"]),
+        Route("/api/fleet/matrix", get_api_fleet_matrix, methods=["GET"]),
         WebSocketRoute("/ws", websocket_endpoint),
     ],
     middleware=middleware,
