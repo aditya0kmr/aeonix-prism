@@ -510,10 +510,15 @@ async def post_glass_ui_command(request):
         if auth_role not in (ROLE_POCO_CORE, ROLE_FIRETV_GLASS):
             return JSONResponse({"error": "Unauthorized"}, status_code=401)
         body = await request.json()
-        command = body.get("command")
+        payload = body.get("payload") if isinstance(body.get("payload"), dict) else body
+        command = body.get("command") or payload.get("action") or payload.get("command")
         if not command:
-            return JSONResponse({"error": "Missing command"}, status_code=400)
-        ui_msg = {"type": "ui_command", **body}
+            return JSONResponse({"error": "Missing command or payload.action"}, status_code=400)
+        ui_msg = dict(body)
+        if "type" not in ui_msg:
+            ui_msg["type"] = "ui_command"
+        if "command" not in ui_msg:
+            ui_msg["command"] = command
         await broadcast_message(ui_msg)
         return JSONResponse({"success": True, "dispatched": ui_msg})
     except Exception as e:
