@@ -2317,6 +2317,7 @@ class CentralAuthMiddleware(BaseHTTPMiddleware):
                     ("GET", "/api/mesh/state"),
                     ("GET", "/api/mesh/agents"),
                     ("POST", "/api/mesh/command"),
+                    ("POST", "/api/mesh/voice/ptt"),
                     ("GET", "/api/mesh/router/health"),
                     ("GET", "/api/sentinel/pending"),
                     ("GET", "/api/mesh/analyst/evidence"),
@@ -2479,6 +2480,163 @@ async def get_mesh_router_health(request):
         return JSONResponse({"error": "Unauthorized"}, status_code=401)
     from aeonix.core.router import get_resilient_router_health
     return JSONResponse(get_resilient_router_health())
+
+
+_VOX_PTT_LOCK = asyncio.Lock()
+MAX_PTT_PCM_BYTES = 480_000  # 15s @ 16kHz, 16-bit mono
+
+
+async def post_mesh_voice_ptt(request):
+    """
+    100% Offline VOX Audio Loop:
+    Bounded 16kHz 16-bit mono PCM/WAV (<= 15s / 480 KB raw PCM) -> serialized STT ->
+    Step 2 Router (FINANCE-LOCK -> fast-path -> PRIVACY GATE -> RESILIENT ROUTER) -> local TTS.
+    """
+    auth_role, _ = get_request_identity(request)
+    if auth_role not in (ROLE_POCO_CORE, ROLE_LAVENDER_CLIENT, ROLE_FIRETV_GLASS):
+        return JSONResponse({"error": "Unauthorized"}, status_code=401)
+
+    content_type = (request.headers.get("content-type") or "").lower()
+    command_id = request.headers.get("x-command-id") or ""
+    agent_id = request.headers.get("x-agent-id") or "AZ-001"
+    risk_tier = (request.headers.get("x-risk-tier") or "R1").upper()
+    privacy_scope = request.headers.get("x-privacy-scope") or "PUBLIC_SAFE"
+
+    if "application/json" in content_type:
+        body = await request.json()
+        command_id = str(body.get("command_id") or command_id)
+        agent_id = str(body.get("agent_id") or agent_id)
+        risk_tier = str(body.get("risk_tier") or risk_tier).upper()
+        privacy_scope = str(body.get("privacy_scope") or privacy_scope)
+        audio_b64 = body.get("audio_b64") or ""
+        try:
+            raw_audio = base64.b64decode(audio_b64) if audio_b64 else b""
+        except Exception:
+            return JSONResponse({"error": "Invalid base64 audio payload"}, status_code=400)
+    else:
+        raw_audio = await request.body()
+
+    if not raw_audio:
+        return JSONResponse({"error": "Empty audio payload"}, status_code=400)
+
+    is_wav = raw_audio[:4] == b"RIFF" and raw_audio[8:12] == b"WAVE"
+    max_allowed = MAX_PTT_PCM_BYTES + (44 if is_wav else 0)
+    if len(raw_audio) > max_allowed:
+        return JSONResponse({"error": "PAYLOAD_TOO_LARGE: max 15s (480 KB) 16kHz mono PCM"}, status_code=413)
+
+    if auth_role != ROLE_POCO_CORE and risk_tier in ("R4", "R5"):
+        return JSONResponse({"error": "FORBIDDEN: R4/R5 approvals allowed on POCO only"}, status_code=403)
+
+    from aeonix.core.mesh_protocol import MESH_STORE, MeshRuntimeState
+    from aeonix.core.privacy_gate import check_finance_lock
+    from aeonix.core.ram_guard import check_ram_guard
+    from aeonix.core.habitats import get_forge_status, get_analyst_evidence, search_archivist_memories
+    from aeonix.core.router import resilient_route_async
+    from aeonix.core.stt import transcribe_pcm
+    from aeonix.core.tts import synthesize_speech
+
+    evt_q = MESH_STORE.record_command(command_id, MeshRuntimeState.QUEUED, agent_id, {"action": "voice_ptt"})
+    await broadcast_message(evt_q)
+
+    async with _VOX_PTT_LOCK:
+        evt_run = MESH_STORE.record_command("", MeshRuntimeState.RUNNING, agent_id, {"action": "voice_ptt_stt"})
+        await broadcast_message(evt_run)
+
+        stt_status = "OK"
+        stt_engine = "whisper.cpp"
+        transcript = ""
+        try:
+            loop = asyncio.get_running_loop()
+            transcript = (await loop.run_in_executor(None, lambda: transcribe_pcm(raw_audio))).strip()
+            if not transcript:
+                stt_status = "UNAVAILABLE"
+        except Exception:
+            stt_status = "UNAVAILABLE"
+            transcript = ""
+
+        if stt_status != "OK":
+            evt_fail = MESH_STORE.record_command(
+                "",
+                MeshRuntimeState.COMPLETED,
+                agent_id,
+                {
+                    "stt_status": "UNAVAILABLE",
+                    "stt_engine": stt_engine,
+                    "route_used": "none",
+                    "tts_engine": "unavailable",
+                    "transcript": "",
+                    "reply_text": "Local STT engine unavailable; please use text command dock.",
+                    "audio_wav_b64": None,
+                },
+            )
+            await broadcast_message(evt_fail)
+            return JSONResponse({"success": True, "event": evt_fail})
+
+        # FINANCE-LOCK check on transcript
+        fin_blocked, fin_reason = check_finance_lock(transcript)
+        if fin_blocked:
+            evt_blk = MESH_STORE.record_command(
+                "",
+                MeshRuntimeState.BLOCKED,
+                "AZ-056",
+                {
+                    "stt_status": "OK",
+                    "stt_engine": stt_engine,
+                    "route_used": "finance_lock",
+                    "tts_engine": "blocked",
+                    "transcript": transcript,
+                    "reply_text": fin_reason,
+                    "audio_wav_b64": None,
+                },
+            )
+            await broadcast_message(evt_blk)
+            return JSONResponse({"success": False, "blocked": True, "event": evt_blk}, status_code=403)
+
+        # Route transcript (fast-path or cognitive lane)
+        lowered = transcript.lower()
+        route_used = "fast_path"
+        if "forge" in lowered or "git" in lowered:
+            fg = get_forge_status()
+            reply_text = f"FORGE {fg.get('branch', 'UNKNOWN')} (dirty={fg.get('dirty_files', 'UNKNOWN')})"
+        elif "evidence" in lowered or "analyst" in lowered:
+            ev = get_analyst_evidence()
+            reply_text = f"ANALYST cases={ev.get('case_count', 'UNKNOWN')}, evidence={ev.get('evidence_count', 'UNKNOWN')}"
+        elif "search" in lowered or "memory" in lowered or "archivist" in lowered:
+            ar = search_archivist_memories(transcript)
+            reply_text = f"ARCHIVIST memories={ar.get('count', 'UNKNOWN')}"
+        elif "status" in lowered or "health" in lowered or "ram" in lowered or "briefing" in lowered:
+            ram = check_ram_guard()
+            reply_text = f"POCO RSS={ram.get('rss_mb')}MB, procs={ram.get('child_processes')}/16, safe={ram.get('is_safe')}"
+        else:
+            routed = await resilient_route_async(transcript, privacy_scope=privacy_scope)
+            reply_text = routed.get("reply", "")
+            route_used = routed.get("route_used", "local_deterministic_fallback")
+
+        evt_ver = MESH_STORE.record_command("", MeshRuntimeState.VERIFYING, agent_id, {"transcript": transcript})
+        await broadcast_message(evt_ver)
+
+        # Local TTS synthesis (truthful degradation if assets missing)
+        tts_ok, _tts_err, wav_bytes, _tts_metrics = synthesize_speech(reply_text)
+        tts_engine = "piper_sherpa_onnx" if tts_ok and wav_bytes else "UNAVAILABLE"
+        audio_wav_b64 = base64.b64encode(wav_bytes).decode("ascii") if (tts_ok and wav_bytes) else None
+
+        evt_done = MESH_STORE.record_command(
+            "",
+            MeshRuntimeState.COMPLETED,
+            agent_id,
+            {
+                "stt_status": "OK",
+                "stt_engine": stt_engine,
+                "route_used": route_used,
+                "tts_engine": tts_engine,
+                "transcript": transcript,
+                "reply_text": reply_text,
+                "reply": reply_text,
+                "audio_wav_b64": audio_wav_b64,
+            },
+        )
+        await broadcast_message(evt_done)
+        return JSONResponse({"success": True, "event": evt_done})
 
 
 async def websocket_mesh_endpoint(websocket: WebSocket):
@@ -2654,6 +2812,7 @@ app = Starlette(
         Route("/api/mesh/state", get_mesh_state, methods=["GET"]),
         Route("/api/mesh/agents", get_mesh_agents, methods=["GET"]),
         Route("/api/mesh/command", post_mesh_command, methods=["POST"]),
+        Route("/api/mesh/voice/ptt", post_mesh_voice_ptt, methods=["POST"]),
         Route("/api/mesh/router/health", get_mesh_router_health, methods=["GET"]),
         Route("/api/mesh/habitat/{agent_id}", get_mesh_habitat, methods=["GET"]),
         Route("/api/mesh/analyst/evidence", get_mesh_analyst_evidence, methods=["GET"]),

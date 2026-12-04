@@ -9,6 +9,7 @@ import io
 import os
 import resource
 import subprocess
+import sys
 import time
 import wave
 from typing import Dict, Any, Tuple, Optional, List, Callable
@@ -56,8 +57,8 @@ def resolve_model_assets(profile_name: str = "prism_primary") -> Tuple[str, str,
     custom_dir = os.getenv("AEONIX_TTS_MODEL_DIR")
     candidate_model_dirs = [
         custom_dir,
-        "/data/data/com.termux/files/home/.gemini/antigravity-cli/brain/7277f13d-e50c-4810-8794-5b8db9a44160/scratch/p1_2_tts/model/vits-piper-en_IN-spicor-medium",
-        os.path.expanduser("~/.aeonix/models/vits-piper-en_IN-spicor-medium")
+        os.path.expanduser("~/.aeonix/models/vits-piper-en_IN-spicor-medium"),
+        os.path.expanduser("~/aeonix/models/vits-piper-en_IN-spicor-medium"),
     ]
     resolved_model_dir = ""
     for d in candidate_model_dirs:
@@ -79,8 +80,7 @@ def resolve_model_assets(profile_name: str = "prism_primary") -> Tuple[str, str,
     custom_data_dir = os.getenv("AEONIX_ESPEAK_DATA_DIR")
     candidate_data_dirs = [
         custom_data_dir,
-        "/data/data/com.termux/files/home/.gemini/antigravity-cli/brain/7277f13d-e50c-4810-8794-5b8db9a44160/scratch/p1_2_tts/model/vits-piper-en_US-amy-medium/espeak-ng-data",
-        "/data/data/com.termux/files/usr/share/espeak-ng-data"
+        "/data/data/com.termux/files/usr/share/espeak-ng-data",
     ]
     resolved_data_dir = ""
     for dd in candidate_data_dirs:
@@ -170,7 +170,6 @@ def synthesize_speech(
             import ctypes
             candidate_sites = [
                 os.path.expanduser("~/.local/lib/python3.14/site-packages"),
-                "/data/data/com.termux/files/home/.gemini/antigravity-cli/brain/7277f13d-e50c-4810-8794-5b8db9a44160/scratch/p1_2_tts/venv/lib/python3.14/site-packages",
             ]
             for cs in candidate_sites:
                 if os.path.isdir(cs):
