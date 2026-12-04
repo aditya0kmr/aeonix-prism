@@ -2317,6 +2317,7 @@ class CentralAuthMiddleware(BaseHTTPMiddleware):
                     ("GET", "/api/mesh/state"),
                     ("GET", "/api/mesh/agents"),
                     ("POST", "/api/mesh/command"),
+                    ("GET", "/api/mesh/router/health"),
                     ("GET", "/api/sentinel/pending"),
                     ("GET", "/api/mesh/analyst/evidence"),
                     ("GET", "/api/mesh/archivist/search"),
@@ -2403,17 +2404,32 @@ async def post_mesh_command(request):
         return JSONResponse({"error": "FORBIDDEN: R4/R5 approvals allowed on POCO only"}, status_code=403)
 
     from aeonix.core.mesh_protocol import MESH_STORE, MeshRuntimeState
+    from aeonix.core.privacy_gate import check_finance_lock
     from aeonix.core.ram_guard import check_ram_guard
     from aeonix.core.habitats import get_forge_status, get_analyst_evidence, search_archivist_memories
+    from aeonix.core.router import resilient_route_async
 
     cmd_id = str(body.get("command_id") or "")
     agent_id = str(body.get("agent_id") or "AZ-001")
+    privacy_scope = str(body.get("privacy_scope") or "PUBLIC_SAFE")
+
+    # (a) Hard-coded FINANCE-LOCK check -> immediate BLOCKED event
+    fin_blocked, fin_reason = check_finance_lock(action)
+    if fin_blocked:
+        evt_blk = MESH_STORE.record_command(
+            cmd_id,
+            MeshRuntimeState.BLOCKED,
+            "AZ-056",
+            {"action": action, "reply": fin_reason, "route_used": "finance_lock", "redacted": False},
+        )
+        await broadcast_message(evt_blk)
+        return JSONResponse({"success": False, "blocked": True, "event": evt_blk}, status_code=403)
 
     # Idempotent fast return if command_id already recorded
     evt_q = MESH_STORE.record_command(cmd_id, MeshRuntimeState.QUEUED, agent_id, {"action": action, "risk_tier": risk_tier})
     await broadcast_message(evt_q)
 
-    # If this is a fresh command (seq == latest), execute R0-R3 transition chain
+    # If this is a fresh command (seq == latest), execute fast-path or cognitive lane
     if evt_q["seq"] == MESH_STORE.current_state()["seq"]:
         lowered = action.lower()
         if risk_tier in ("R4", "R5"):
@@ -2424,7 +2440,7 @@ async def post_mesh_command(request):
         evt_run = MESH_STORE.record_command("", MeshRuntimeState.RUNNING, agent_id, {"action": action})
         await broadcast_message(evt_run)
 
-        result_payload: Dict[str, Any] = {"action": action, "reply": f"Executed {action}"}
+        result_payload: Dict[str, Any] = {"action": action, "reply": f"Executed {action}", "route_used": "fast_path", "redacted": False}
         if "forge" in lowered or "git" in lowered:
             fg = get_forge_status()
             result_payload["reply"] = f"FORGE {fg.get('branch', 'UNKNOWN')} (dirty={fg.get('dirty_files', 'UNKNOWN')})"
@@ -2441,6 +2457,11 @@ async def post_mesh_command(request):
             ram = check_ram_guard()
             result_payload["reply"] = f"POCO RSS={ram.get('rss_mb')}MB, procs={ram.get('child_processes')}/16, safe={ram.get('is_safe')}"
             result_payload["data"] = ram
+        else:
+            routed = await resilient_route_async(action, privacy_scope=privacy_scope)
+            result_payload["reply"] = routed.get("reply", "")
+            result_payload["route_used"] = routed.get("route_used", "local_deterministic_fallback")
+            result_payload["redacted"] = routed.get("redacted", False)
 
         evt_ver = MESH_STORE.record_command("", MeshRuntimeState.VERIFYING, agent_id, {"action": action})
         await broadcast_message(evt_ver)
@@ -2449,6 +2470,15 @@ async def post_mesh_command(request):
         return JSONResponse({"success": True, "event": evt_done, "transitions": [evt_q["seq"], evt_run["seq"], evt_ver["seq"], evt_done["seq"]]})
 
     return JSONResponse({"success": True, "event": evt_q})
+
+
+async def get_mesh_router_health(request):
+    """Read-only router & soul-file health (Bearer auth, never leaks API keys)."""
+    auth_role, _ = get_request_identity(request)
+    if auth_role not in (ROLE_POCO_CORE, ROLE_LAVENDER_CLIENT, ROLE_FIRETV_GLASS):
+        return JSONResponse({"error": "Unauthorized"}, status_code=401)
+    from aeonix.core.router import get_resilient_router_health
+    return JSONResponse(get_resilient_router_health())
 
 
 async def websocket_mesh_endpoint(websocket: WebSocket):
@@ -2624,6 +2654,7 @@ app = Starlette(
         Route("/api/mesh/state", get_mesh_state, methods=["GET"]),
         Route("/api/mesh/agents", get_mesh_agents, methods=["GET"]),
         Route("/api/mesh/command", post_mesh_command, methods=["POST"]),
+        Route("/api/mesh/router/health", get_mesh_router_health, methods=["GET"]),
         Route("/api/mesh/habitat/{agent_id}", get_mesh_habitat, methods=["GET"]),
         Route("/api/mesh/analyst/evidence", get_mesh_analyst_evidence, methods=["GET"]),
         Route("/api/mesh/archivist/search", get_mesh_archivist_search, methods=["GET"]),

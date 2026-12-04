@@ -196,3 +196,184 @@ def route_query(
 
     log_audit_event(actor, "local_ai_inference", f"qwen2.5_{model_tier}", "success", {"query_hash": cache_key[:8]})
     return res
+
+
+# ---------------------------------------------------------------------------
+# RESILIENT ROUTER (AZ-054) + TITAN-RELAY (AZ-079) Failover Engine
+# ---------------------------------------------------------------------------
+CLOUD_PROVIDERS = [
+    {
+        "id": "groq",
+        "env_key": "GROQ_API_KEY",
+        "url": "https://api.groq.com/openai/v1/chat/completions",
+        "model": "llama-3.1-8b-instant",
+    },
+    {
+        "id": "cerebras",
+        "env_key": "CEREBRAS_API_KEY",
+        "url": "https://api.cerebras.ai/v1/chat/completions",
+        "model": "llama3.1-8b",
+    },
+    {
+        "id": "gemini",
+        "env_key": "GEMINI_API_KEY",
+        "url": "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+        "model": "gemini-2.0-flash",
+    },
+    {
+        "id": "openrouter",
+        "env_key": "OPENROUTER_API_KEY",
+        "url": "https://openrouter.ai/api/v1/chat/completions",
+        "model": "meta-llama/llama-3.1-8b-instruct:free",
+    },
+]
+
+_PROVIDER_COOLDOWNS: Dict[str, float] = {}
+PROVIDER_COOLDOWN_SECONDS = 120.0
+
+
+def reset_router_cooldowns() -> None:
+    _PROVIDER_COOLDOWNS.clear()
+
+
+def _in_cooldown(provider_id: str, now: Optional[float] = None) -> float:
+    ts = _PROVIDER_COOLDOWNS.get(provider_id, 0.0)
+    rem = ts - (now if now is not None else time.time())
+    return max(0.0, round(rem, 1))
+
+
+def get_resilient_router_health() -> Dict[str, Any]:
+    """Read-only router & soul-file health without ever leaking API keys."""
+    try:
+        from aeonix.core.aadya_soul_file import verify_soul_markdown
+        soul_status = verify_soul_markdown()
+    except Exception as exc:
+        soul_status = {"verified": False, "warning": str(exc)}
+
+    now = time.time()
+    providers = {}
+    for p in CLOUD_PROVIDERS:
+        rem = _in_cooldown(p["id"], now)
+        providers[p["id"]] = {
+            "configured": bool(os.environ.get(p["env_key"])),
+            "model": p["model"],
+            "cooldown_remaining_s": rem,
+            "state": "cooling" if rem > 0 else "ready",
+        }
+    return {
+        "cloud_fallback_enabled": os.environ.get("AEONIX_ENABLE_CLOUD_FALLBACK", "0") == "1",
+        "providers": providers,
+        "local_nova_model_dir_present": os.path.isdir(os.path.expanduser("~/aeonix/models")),
+        "soul_file": soul_status,
+    }
+
+
+def _local_deterministic_reply(clean_query: str) -> str:
+    try:
+        from aeonix.core.habitats import search_archivist_memories
+        mem = search_archivist_memories(clean_query)
+        cnt = mem.get("count", 0)
+        if isinstance(cnt, int) and cnt > 0:
+            top = mem["memories"][0]["content"]
+            return f"Local archive match ({cnt}): {top}"
+    except Exception:
+        pass
+    return f"Local deterministic ack for '{clean_query[:80]}' (offline sovereign mode)."
+
+
+async def resilient_route_async(
+    prompt: str,
+    privacy_scope: str = "PUBLIC_SAFE",
+    transport: Optional[httpx.AsyncBaseTransport] = None,
+) -> Dict[str, Any]:
+    """
+    Async failover cascade:
+    1. FINANCE-LOCK check (immediate BLOCKED).
+    2. PRIVACY GATE pre-egress scrub + scope quarantine check.
+    3. Optional Cloud Waterfall (Groq -> Cerebras -> Gemini -> OpenRouter) with 1.2s connect / 1.0s read
+       timeouts and 120s cooldown on 429/5xx.
+    4. Local NOVA (llama_runner when weights present) -> Deterministic local fallback.
+    """
+    from aeonix.core.privacy_gate import check_finance_lock, scrub_for_egress
+
+    blocked, reason = check_finance_lock(prompt)
+    if blocked:
+        return {
+            "success": False,
+            "blocked": True,
+            "state": "BLOCKED",
+            "route_used": "finance_lock",
+            "redacted": False,
+            "reply": reason,
+        }
+
+    scrub = scrub_for_egress(prompt, privacy_scope=privacy_scope)
+    clean_prompt = scrub["redacted_text"]
+    cloud_enabled = os.environ.get("AEONIX_ENABLE_CLOUD_FALLBACK", "0") == "1"
+
+    if cloud_enabled and scrub["allowed_cloud"]:
+        timeout = httpx.Timeout(2.2, connect=1.2, read=1.0)
+        async with httpx.AsyncClient(timeout=timeout, transport=transport) as client:
+            for p in CLOUD_PROVIDERS:
+                api_key = os.environ.get(p["env_key"])
+                if not api_key or _in_cooldown(p["id"]) > 0:
+                    continue
+                try:
+                    resp = await client.post(
+                        p["url"],
+                        headers={"Authorization": f"Bearer {api_key}"},
+                        json={
+                            "model": p["model"],
+                            "messages": [{"role": "user", "content": clean_prompt}],
+                            "max_tokens": 128,
+                        },
+                    )
+                    if resp.status_code == 200:
+                        data = resp.json()
+                        text = data["choices"][0]["message"]["content"].strip()
+                        return {
+                            "success": True,
+                            "blocked": False,
+                            "state": "COMPLETED",
+                            "route_used": f"cloud_{p['id']}",
+                            "model": p["model"],
+                            "redacted": scrub["redacted"],
+                            "redacted_fields": scrub["redacted_fields"],
+                            "reply": text,
+                        }
+                    if resp.status_code == 429 or resp.status_code >= 500:
+                        _PROVIDER_COOLDOWNS[p["id"]] = time.time() + PROVIDER_COOLDOWN_SECONDS
+                except Exception:
+                    _PROVIDER_COOLDOWNS[p["id"]] = time.time() + PROVIDER_COOLDOWN_SECONDS
+
+    # Local NOVA attempt only if GGUF model weights actually exist on disk
+    models_dir = os.path.expanduser("~/aeonix/models")
+    has_gguf = os.path.isdir(models_dir) and any(f.endswith(".gguf") for f in os.listdir(models_dir))
+    if has_gguf:
+        local_text = llama_runner.generate(
+            [{"role": "user", "content": clean_prompt}],
+            mode="fast",
+            max_tokens=64,
+            temperature=0.6,
+        )
+        llama_runner.stop_server()
+        if local_text:
+            return {
+                "success": True,
+                "blocked": False,
+                "state": "COMPLETED",
+                "route_used": "local_nova_qwen",
+                "redacted": scrub["redacted"],
+                "redacted_fields": scrub["redacted_fields"],
+                "reply": local_text,
+            }
+
+    return {
+        "success": True,
+        "blocked": False,
+        "state": "COMPLETED",
+        "route_used": "local_deterministic_fallback",
+        "redacted": scrub["redacted"],
+        "redacted_fields": scrub["redacted_fields"],
+        "reply": _local_deterministic_reply(clean_prompt),
+    }

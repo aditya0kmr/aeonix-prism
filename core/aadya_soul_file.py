@@ -722,3 +722,39 @@ class AadyaSoulFileEngine:
             "metrics": cnt,
             "identity_lock": "LANE_L_AIR_GAPPED",
         }
+
+
+def verify_soul_markdown(
+    soul_path: Optional[str] = None,
+    hash_path: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    Verifies core/aadya_soul.md against core/aadya_soul.sha256 (blake3 if installed, else sha256).
+    Fails safe with an explicit warning if missing or tampered.
+    """
+    core_dir = os.path.dirname(os.path.abspath(__file__))
+    s_path = soul_path or os.path.join(core_dir, "aadya_soul.md")
+    h_path = hash_path or os.path.join(core_dir, "aadya_soul.sha256")
+    if not os.path.exists(s_path) or not os.path.exists(h_path):
+        return {"verified": False, "warning": "SOUL_FILE_OR_HASH_MISSING", "path": s_path}
+    try:
+        with open(h_path, "r", encoding="utf-8") as hf:
+            expected = hf.read().strip()
+        with open(s_path, "rb") as sf:
+            data = sf.read()
+        algo, expected_hex = expected.split(":", 1) if ":" in expected else ("sha256", expected)
+        if algo == "blake3":
+            import blake3
+            actual_hex = blake3.blake3(data).hexdigest()
+        else:
+            actual_hex = hashlib.sha256(data).hexdigest()
+        if actual_hex != expected_hex:
+            return {
+                "verified": False,
+                "warning": "SOUL_FILE_TAMPER_DETECTED",
+                "algo": algo,
+                "path": s_path,
+            }
+        return {"verified": True, "algo": algo, "digest": actual_hex[:16], "path": s_path}
+    except Exception as exc:
+        return {"verified": False, "warning": f"SOUL_VERIFY_ERROR: {exc}", "path": s_path}

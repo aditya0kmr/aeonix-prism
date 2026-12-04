@@ -732,11 +732,16 @@ class AadyaShadowChamberEngine:
 
     def _check_financial_quarantine(self, *texts: str) -> None:
         """Enforces absolute financial quarantine. Permanently raises FinancialQuarantineViolationError."""
+        try:
+            from aeonix.core.privacy_gate import check_finance_lock
+        except ImportError:
+            from core.privacy_gate import check_finance_lock
         for t in texts:
             if not t:
                 continue
             t_clean = t.replace("_", " ")
-            if self.FINANCIAL_PATTERN.search(t_clean) or self.FINANCIAL_PATTERN.search(t):
+            locked, _ = check_finance_lock(t)
+            if locked or self.FINANCIAL_PATTERN.search(t_clean) or self.FINANCIAL_PATTERN.search(t):
                 # Dynamically obtain exception class
                 err_cls = None
                 if self.aadya_core and hasattr(self.aadya_core, "FinancialQuarantineViolationError"):
