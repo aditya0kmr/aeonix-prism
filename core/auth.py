@@ -32,9 +32,10 @@ KEY_FILE = os.path.join(SECRETS_DIR, "master_key.json")
 # Role definitions
 ROLE_POCO_CORE = "POCO_CORE"
 ROLE_FIRETV_GLASS = "FIRETV_GLASS"
+ROLE_LAVENDER_CLIENT = "LAVENDER_CLIENT"
 ROLE_AGENT_EXECUTOR = "AGENT_EXECUTOR"
 ROLE_PTT_OPERATOR = "PTT_OPERATOR"
-VALID_ROLES = {ROLE_POCO_CORE, ROLE_FIRETV_GLASS, ROLE_AGENT_EXECUTOR, ROLE_PTT_OPERATOR}
+VALID_ROLES = {ROLE_POCO_CORE, ROLE_FIRETV_GLASS, ROLE_LAVENDER_CLIENT, ROLE_AGENT_EXECUTOR, ROLE_PTT_OPERATOR}
 
 def _ensure_secrets_storage(secrets_dir: Optional[str] = None) -> bytes:
     """Ensures secret storage directory exists with strict 0o700/0o600 permissions and loads/creates master key."""

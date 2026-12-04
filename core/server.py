@@ -31,6 +31,7 @@ from aeonix.core.auth import (
     issue_device_token,
     ROLE_POCO_CORE,
     ROLE_FIRETV_GLASS,
+    ROLE_LAVENDER_CLIENT,
     ROLE_AGENT_EXECUTOR,
     ROLE_PTT_OPERATOR,
     exchange_bootstrap_secret,
@@ -2309,6 +2310,22 @@ class CentralAuthMiddleware(BaseHTTPMiddleware):
                 },
                 status_code=403
             )
+        elif role == ROLE_LAVENDER_CLIENT:
+            if endpoint_key in {
+                ("GET", "/api/status"),
+                ("GET", "/api/mesh/state"),
+                ("GET", "/api/mesh/agents"),
+                ("POST", "/api/mesh/command"),
+                ("GET", "/api/sentinel/pending"),
+            }:
+                return await call_next(request)
+            return JSONResponse(
+                {
+                    "error": "FORBIDDEN",
+                    "detail": f"Role '{role}' is not authorized to access {request.method} {clean_path}"
+                },
+                status_code=403
+            )
         elif role == ROLE_FIRETV_GLASS:
             if endpoint_key in FIRETV_ALLOWED_ENDPOINTS:
                 return await call_next(request)
@@ -2347,6 +2364,74 @@ middleware = [
     ),
     Middleware(CentralAuthMiddleware),
 ]
+
+async def get_mesh_state(request):
+    """Returns current canonical 14-state MESH snapshot + ANHMS character state."""
+    auth_role, _ = get_request_identity(request)
+    if auth_role not in (ROLE_POCO_CORE, ROLE_LAVENDER_CLIENT, ROLE_FIRETV_GLASS):
+        return JSONResponse({"error": "Unauthorized"}, status_code=401)
+    from aeonix.core.mesh_protocol import MESH_STORE
+    return JSONResponse(MESH_STORE.current_state())
+
+
+async def get_mesh_agents(request):
+    """Returns searchable canonical 111-agent registry (AZ-001..AZ-111)."""
+    auth_role, _ = get_request_identity(request)
+    if auth_role not in (ROLE_POCO_CORE, ROLE_LAVENDER_CLIENT, ROLE_FIRETV_GLASS):
+        return JSONResponse({"error": "Unauthorized"}, status_code=401)
+    from aeonix.core.agent_registry import search_agents
+    q = request.query_params.get("q", "")
+    agents = search_agents(q)
+    return JSONResponse({"count": len(agents), "agents": agents})
+
+
+async def post_mesh_command(request):
+    """Accepts idempotent command_id from Lavender/POCO; hard-blocks R4/R5 approvals from Lavender."""
+    auth_role, _ = get_request_identity(request)
+    if auth_role not in (ROLE_POCO_CORE, ROLE_LAVENDER_CLIENT, ROLE_FIRETV_GLASS):
+        return JSONResponse({"error": "Unauthorized"}, status_code=401)
+    body = await request.json()
+    risk_tier = str(body.get("risk_tier", "R1")).upper()
+    action = str(body.get("action", "")).strip()
+    if auth_role != ROLE_POCO_CORE and (risk_tier in ("R4", "R5") or "approve" in action.lower()):
+        return JSONResponse({"error": "FORBIDDEN: R4/R5 approvals allowed on POCO only"}, status_code=403)
+    from aeonix.core.mesh_protocol import MESH_STORE, MeshRuntimeState
+    cmd_id = str(body.get("command_id") or "")
+    agent_id = str(body.get("agent_id") or "AZ-001")
+    target_state = body.get("state") or MeshRuntimeState.QUEUED
+    evt = MESH_STORE.record_command(cmd_id, target_state, agent_id, {"action": action, "risk_tier": risk_tier})
+    await broadcast_message(evt)
+    return JSONResponse({"success": True, "event": evt})
+
+
+async def websocket_mesh_endpoint(websocket: WebSocket):
+    """Authenticated MESH WebSocket stream rejecting ?token= query params (4401)."""
+    if "token" in websocket.query_params:
+        await websocket.close(code=4401, reason="Unauthorized: Query parameter tokens forbidden")
+        return
+    auth_header = websocket.headers.get("authorization", "") or websocket.headers.get("Authorization", "")
+    token = auth_header[7:].strip() if auth_header.startswith("Bearer ") else ""
+    payload = verify_token(token) if token else None
+    if not payload:
+        await websocket.close(code=4401, reason="Unauthorized: Invalid or missing Bearer token")
+        return
+    await websocket.accept()
+    active_connections.add(websocket)
+    try:
+        from aeonix.core.mesh_protocol import MESH_STORE
+        await websocket.send_text(json.dumps(MESH_STORE.current_state()))
+        while True:
+            raw = await websocket.receive_text()
+            msg = json.loads(raw)
+            if msg.get("type") == "ping":
+                await websocket.send_text(json.dumps({"type": "pong", "seq": MESH_STORE.current_state()["seq"]}))
+    except WebSocketDisconnect:
+        pass
+    except Exception:
+        pass
+    finally:
+        active_connections.discard(websocket)
+
 
 app = Starlette(
     routes=[
@@ -2452,7 +2537,11 @@ app = Starlette(
         Route("/api/fleet/force-multipliers", get_api_force_multipliers, methods=["GET"]),
         Route("/api/fleet/superpowers", get_api_frontier_superpowers, methods=["GET"]),
         Route("/api/fleet/matrix", get_api_fleet_matrix, methods=["GET"]),
+        Route("/api/mesh/state", get_mesh_state, methods=["GET"]),
+        Route("/api/mesh/agents", get_mesh_agents, methods=["GET"]),
+        Route("/api/mesh/command", post_mesh_command, methods=["POST"]),
         WebSocketRoute("/ws", websocket_endpoint),
+        WebSocketRoute("/ws/mesh", websocket_mesh_endpoint),
     ],
     middleware=middleware,
     lifespan=lifespan

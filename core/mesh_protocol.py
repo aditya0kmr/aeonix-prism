@@ -1,0 +1,166 @@
+"""
+Canonical 14-State MESH Event Protocol (AZ-034) mapped to 11 ANHMS Character States.
+Enforces monotonic seq cursor, idempotent command_id deduplication, and schema validation.
+"""
+
+import threading
+import time
+import uuid
+from collections import OrderedDict
+from enum import Enum
+from typing import Any, Dict, List, Optional, Union
+
+
+class MeshRuntimeState(str, Enum):
+    UNKNOWN = "UNKNOWN"
+    STALE = "STALE"
+    ROADMAP = "ROADMAP"
+    REGISTERED = "REGISTERED"
+    AVAILABLE = "AVAILABLE"
+    QUEUED = "QUEUED"
+    RUNNING = "RUNNING"
+    WAITING_FOR_INPUT = "WAITING_FOR_INPUT"
+    APPROVAL_REQUIRED = "APPROVAL_REQUIRED"
+    VERIFYING = "VERIFYING"
+    COMPLETED = "COMPLETED"
+    FAILED = "FAILED"
+    BLOCKED = "BLOCKED"
+    DISCONNECTED = "DISCONNECTED"
+
+
+class ANHMSCharacterState(str, Enum):
+    DORMANT = "DORMANT"
+    IDLE = "IDLE"
+    ATTENTIVE = "ATTENTIVE"
+    THINKING = "THINKING"
+    WORKING = "WORKING"
+    SPEAKING = "SPEAKING"
+    AWAITING_USER = "AWAITING_USER"
+    GUARDED = "GUARDED"
+    CELEBRATING = "CELEBRATING"
+    RECOVERING = "RECOVERING"
+    OFFLINE = "OFFLINE"
+
+
+RUNTIME_TO_ANHMS_STATE: Dict[MeshRuntimeState, ANHMSCharacterState] = {
+    MeshRuntimeState.UNKNOWN: ANHMSCharacterState.DORMANT,
+    MeshRuntimeState.STALE: ANHMSCharacterState.RECOVERING,
+    MeshRuntimeState.ROADMAP: ANHMSCharacterState.DORMANT,
+    MeshRuntimeState.REGISTERED: ANHMSCharacterState.IDLE,
+    MeshRuntimeState.AVAILABLE: ANHMSCharacterState.ATTENTIVE,
+    MeshRuntimeState.QUEUED: ANHMSCharacterState.THINKING,
+    MeshRuntimeState.RUNNING: ANHMSCharacterState.WORKING,
+    MeshRuntimeState.WAITING_FOR_INPUT: ANHMSCharacterState.AWAITING_USER,
+    MeshRuntimeState.APPROVAL_REQUIRED: ANHMSCharacterState.GUARDED,
+    MeshRuntimeState.VERIFYING: ANHMSCharacterState.SPEAKING,
+    MeshRuntimeState.COMPLETED: ANHMSCharacterState.CELEBRATING,
+    MeshRuntimeState.FAILED: ANHMSCharacterState.RECOVERING,
+    MeshRuntimeState.BLOCKED: ANHMSCharacterState.GUARDED,
+    MeshRuntimeState.DISCONNECTED: ANHMSCharacterState.OFFLINE,
+}
+
+_SEQ_LOCK = threading.Lock()
+_GLOBAL_SEQ = 0
+
+
+def _next_seq() -> int:
+    global _GLOBAL_SEQ
+    with _SEQ_LOCK:
+        _GLOBAL_SEQ += 1
+        return _GLOBAL_SEQ
+
+
+def parse_runtime_state(state: Union[MeshRuntimeState, str]) -> MeshRuntimeState:
+    if isinstance(state, MeshRuntimeState):
+        return state
+    try:
+        return MeshRuntimeState(str(state).strip().upper())
+    except ValueError as exc:
+        raise ValueError(f"Invalid MESH runtime state: {state}") from exc
+
+
+def build_mesh_event(
+    state: Union[MeshRuntimeState, str],
+    agent_id: str = "AZ-001",
+    correlation_id: Optional[str] = None,
+    payload: Optional[Dict[str, Any]] = None,
+    seq: Optional[int] = None,
+) -> Dict[str, Any]:
+    rt_state = parse_runtime_state(state)
+    anhms_state = RUNTIME_TO_ANHMS_STATE[rt_state]
+    return {
+        "type": "mesh_event",
+        "schema_version": "2.0",
+        "event_id": str(uuid.uuid4()),
+        "seq": seq if seq is not None else _next_seq(),
+        "state": rt_state.value,
+        "anhms_state": anhms_state.value,
+        "agent_id": agent_id,
+        "correlation_id": correlation_id or str(uuid.uuid4()),
+        "timestamp": time.time(),
+        "payload": payload or {},
+    }
+
+
+class MeshStateStore:
+    """Thread-safe monotonic MESH state store with bounded idempotent command_id cache."""
+
+    def __init__(self, max_history: int = 256) -> None:
+        self._lock = threading.Lock()
+        self._seq = 0
+        self._max_history = max_history
+        self._commands: "OrderedDict[str, Dict[str, Any]]" = OrderedDict()
+        self._events: List[Dict[str, Any]] = []
+        self._current: Dict[str, Any] = self._emit_locked(
+            MeshRuntimeState.AVAILABLE, "AZ-001", "boot", {"status": "ready"}
+        )
+
+    def _emit_locked(
+        self,
+        state: MeshRuntimeState,
+        agent_id: str,
+        correlation_id: Optional[str],
+        payload: Optional[Dict[str, Any]],
+    ) -> Dict[str, Any]:
+        self._seq += 1
+        evt = build_mesh_event(
+            state=state,
+            agent_id=agent_id,
+            correlation_id=correlation_id,
+            payload=payload,
+            seq=self._seq,
+        )
+        self._current = evt
+        self._events.append(evt)
+        if len(self._events) > self._max_history:
+            self._events.pop(0)
+        return evt
+
+    def current_state(self) -> Dict[str, Any]:
+        with self._lock:
+            return dict(self._current)
+
+    def since_seq(self, after_seq: int) -> List[Dict[str, Any]]:
+        with self._lock:
+            return [e for e in self._events if e["seq"] > after_seq]
+
+    def record_command(
+        self,
+        command_id: str,
+        state: Union[MeshRuntimeState, str],
+        agent_id: str = "AZ-001",
+        payload: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        rt_state = parse_runtime_state(state)
+        with self._lock:
+            if command_id and command_id in self._commands:
+                return dict(self._commands[command_id])
+            evt = self._emit_locked(rt_state, agent_id, command_id, payload)
+            if command_id:
+                self._commands[command_id] = evt
+                if len(self._commands) > self._max_history:
+                    self._commands.popitem(last=False)
+            return dict(evt)
+
+
+MESH_STORE = MeshStateStore()
