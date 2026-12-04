@@ -2311,13 +2311,19 @@ class CentralAuthMiddleware(BaseHTTPMiddleware):
                 status_code=403
             )
         elif role == ROLE_LAVENDER_CLIENT:
-            if endpoint_key in {
-                ("GET", "/api/status"),
-                ("GET", "/api/mesh/state"),
-                ("GET", "/api/mesh/agents"),
-                ("POST", "/api/mesh/command"),
-                ("GET", "/api/sentinel/pending"),
-            }:
+            if (
+                endpoint_key in {
+                    ("GET", "/api/status"),
+                    ("GET", "/api/mesh/state"),
+                    ("GET", "/api/mesh/agents"),
+                    ("POST", "/api/mesh/command"),
+                    ("GET", "/api/sentinel/pending"),
+                    ("GET", "/api/mesh/analyst/evidence"),
+                    ("GET", "/api/mesh/archivist/search"),
+                    ("GET", "/api/mesh/forge/status"),
+                }
+                or (request.method == "GET" and clean_path.startswith("/api/mesh/habitat/"))
+            ):
                 return await call_next(request)
             return JSONResponse(
                 {
@@ -2433,6 +2439,43 @@ async def websocket_mesh_endpoint(websocket: WebSocket):
         active_connections.discard(websocket)
 
 
+async def get_mesh_habitat(request):
+    auth_role, _ = get_request_identity(request)
+    if auth_role not in (ROLE_POCO_CORE, ROLE_LAVENDER_CLIENT, ROLE_FIRETV_GLASS):
+        return JSONResponse({"error": "Unauthorized"}, status_code=401)
+    from aeonix.core.habitats import get_habitat_spec
+    agent_id = request.path_params.get("agent_id", "")
+    spec = get_habitat_spec(agent_id)
+    if not spec:
+        return JSONResponse({"error": f"Unknown pilot habitat: {agent_id}"}, status_code=404)
+    return JSONResponse(spec)
+
+
+async def get_mesh_analyst_evidence(request):
+    auth_role, _ = get_request_identity(request)
+    if auth_role not in (ROLE_POCO_CORE, ROLE_LAVENDER_CLIENT, ROLE_FIRETV_GLASS):
+        return JSONResponse({"error": "Unauthorized"}, status_code=401)
+    from aeonix.core.habitats import get_analyst_evidence
+    return JSONResponse(get_analyst_evidence())
+
+
+async def get_mesh_archivist_search(request):
+    auth_role, _ = get_request_identity(request)
+    if auth_role not in (ROLE_POCO_CORE, ROLE_LAVENDER_CLIENT, ROLE_FIRETV_GLASS):
+        return JSONResponse({"error": "Unauthorized"}, status_code=401)
+    from aeonix.core.habitats import search_archivist_memories
+    q = request.query_params.get("q", "")
+    return JSONResponse(search_archivist_memories(q))
+
+
+async def get_mesh_forge_status(request):
+    auth_role, _ = get_request_identity(request)
+    if auth_role not in (ROLE_POCO_CORE, ROLE_LAVENDER_CLIENT, ROLE_FIRETV_GLASS):
+        return JSONResponse({"error": "Unauthorized"}, status_code=401)
+    from aeonix.core.habitats import get_forge_status
+    return JSONResponse(get_forge_status())
+
+
 app = Starlette(
     routes=[
         Route("/operator", get_operator_console, methods=["GET"]),
@@ -2540,6 +2583,10 @@ app = Starlette(
         Route("/api/mesh/state", get_mesh_state, methods=["GET"]),
         Route("/api/mesh/agents", get_mesh_agents, methods=["GET"]),
         Route("/api/mesh/command", post_mesh_command, methods=["POST"]),
+        Route("/api/mesh/habitat/{agent_id}", get_mesh_habitat, methods=["GET"]),
+        Route("/api/mesh/analyst/evidence", get_mesh_analyst_evidence, methods=["GET"]),
+        Route("/api/mesh/archivist/search", get_mesh_archivist_search, methods=["GET"]),
+        Route("/api/mesh/forge/status", get_mesh_forge_status, methods=["GET"]),
         WebSocketRoute("/ws", websocket_endpoint),
         WebSocketRoute("/ws/mesh", websocket_mesh_endpoint),
     ],
