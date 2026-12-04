@@ -90,18 +90,28 @@ class TestGate3TransportAndSync(unittest.TestCase):
                 pass
         self.assertEqual(cm.exception.code, 4401)
 
+    @staticmethod
+    def _recv_control(ws, expected_type=None, max_skip=5):
+        """Receive next control frame, skipping background aadya_state telemetry frames."""
+        for _ in range(max_skip):
+            msg = ws.receive_json()
+            if msg.get("type") == "aadya_state" and expected_type != "aadya_state":
+                continue
+            return msg
+        return ws.receive_json()
+
     def test_03_websocket_handshake_and_ping_pong_sequence(self):
         """Verify successful connection receives layout and pong carries server_sequence."""
         headers = {"Authorization": f"Bearer {self.firetv_token}"}
         with self.client.websocket_connect("/ws", headers=headers) as ws:
             # 1. Initial layout update frame
-            initial_msg = ws.receive_json()
+            initial_msg = self._recv_control(ws, "layout_update")
             self.assertEqual(initial_msg.get("type"), "layout_update")
             self.assertIn("living_surface", initial_msg.get("screen", ""))
 
             # 2. Ping-pong
             ws.send_json({"type": "ping"})
-            pong_msg = ws.receive_json()
+            pong_msg = self._recv_control(ws, "pong")
             self.assertEqual(pong_msg.get("type"), "pong")
             self.assertIn("server_sequence", pong_msg)
             self.assertIsInstance(pong_msg["server_sequence"], int)
@@ -112,9 +122,9 @@ class TestGate3TransportAndSync(unittest.TestCase):
         
         # 1. First connection records sequence cursor
         with self.client.websocket_connect("/ws", headers=headers) as ws:
-            ws.receive_json()
+            self._recv_control(ws, "layout_update")
             ws.send_json({"type": "ping"})
-            baseline_seq = ws.receive_json()["server_sequence"]
+            baseline_seq = self._recv_control(ws, "pong")["server_sequence"]
 
         # 2. While client is disconnected, server emits an event
         event_payload = {
@@ -126,13 +136,13 @@ class TestGate3TransportAndSync(unittest.TestCase):
 
         # 3. Client reconnects and requests resync of missed events
         with self.client.websocket_connect("/ws", headers=headers) as ws:
-            ws.receive_json() # Drain initial layout
+            self._recv_control(ws, "layout_update") # Drain initial layout
 
             ws.send_json({
                 "type": "sync_request",
                 "last_sequence": baseline_seq
             })
-            resync_resp = ws.receive_json()
+            resync_resp = self._recv_control(ws, "sync_response")
             self.assertEqual(resync_resp.get("type"), "sync_response")
             self.assertGreater(resync_resp.get("server_sequence"), baseline_seq)
             
@@ -145,13 +155,13 @@ class TestGate3TransportAndSync(unittest.TestCase):
         """Verify frame exceeding 32 KiB returns FRAME_TOO_LARGE safety error."""
         headers = {"Authorization": f"Bearer {self.firetv_token}"}
         with self.client.websocket_connect("/ws", headers=headers) as ws:
-            ws.receive_json() # Drain initial layout
+            self._recv_control(ws, "layout_update") # Drain initial layout
 
             # Send 40 KiB payload
             oversized_data = "X" * (40 * 1024)
             ws.send_text(json.dumps({"type": "state_dump", "blob": oversized_data}))
 
-            err_resp = ws.receive_json()
+            err_resp = self._recv_control(ws, "error")
             self.assertEqual(err_resp.get("type"), "error")
             self.assertEqual(err_resp.get("code"), "FRAME_TOO_LARGE")
 
@@ -159,14 +169,14 @@ class TestGate3TransportAndSync(unittest.TestCase):
         """Verify TV remote role attempting approval over WebSocket is rejected."""
         headers = {"Authorization": f"Bearer {self.firetv_token}"}
         with self.client.websocket_connect("/ws", headers=headers) as ws:
-            ws.receive_json()
+            self._recv_control(ws, "layout_update")
 
             ws.send_json({
                 "type": "sentinel_action",
                 "request_id": "req_fake_test_123",
                 "approved": True
             })
-            resp = ws.receive_json()
+            resp = self._recv_control(ws, "sentinel_rejected")
             self.assertEqual(resp.get("type"), "sentinel_rejected")
             self.assertIn("POCO_AUTHORITY_REQUIRED", resp.get("error", ""))
 
