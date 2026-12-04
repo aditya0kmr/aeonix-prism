@@ -55,16 +55,28 @@ def get_child_process_count() -> int:
     except Exception:
         return 0
 
-def check_ram_guard(threshold_kb: int = 800000) -> Dict[str, Any]:
+def get_process_rss_mb() -> float:
+    """Returns current process resident set size (RSS) in MB."""
+    try:
+        import psutil
+        return round(psutil.Process(os.getpid()).memory_info().rss / (1024 * 1024), 2)
+    except Exception:
+        return 0.0
+
+
+def check_ram_guard(threshold_kb: int = 800000, max_rss_mb: float = 500.0, max_children: int = 16) -> Dict[str, Any]:
     """
     Guarantees safety before launching local LLM inference.
-    Default threshold: ~800MB available RAM for base system operations.
+    Enforces POCO Termux ceilings: <16 child processes and <500 MB process RSS.
     """
     mem = get_memory_info()
     available_kb = mem.get("MemAvailable", mem.get("MemFree", 0))
     child_count = get_child_process_count()
+    rss_mb = get_process_rss_mb()
 
-    is_safe = available_kb >= threshold_kb
+    process_limit_ok = child_count < max_children
+    rss_limit_ok = rss_mb < max_rss_mb
+    is_safe = (available_kb >= threshold_kb) and process_limit_ok and rss_limit_ok
 
     return {
         "is_safe": is_safe,
@@ -73,7 +85,9 @@ def check_ram_guard(threshold_kb: int = 800000) -> Dict[str, Any]:
         "available_kb": available_kb,
         "threshold_kb": threshold_kb,
         "child_processes": child_count,
-        "process_limit_ok": child_count < 24
+        "process_limit_ok": process_limit_ok,
+        "rss_mb": rss_mb,
+        "rss_limit_ok": rss_limit_ok,
     }
 
 def check_model_ram_guard(model_tier: str = "0.5B", mock_free_kb: Optional[int] = None) -> Dict[str, Any]:

@@ -439,25 +439,16 @@ class AadyaSovereignEngine:
 
         pwd_str = str(operator_password).strip()
 
-        # If a specific Argon2id hash is provided:
-        if stored_hash and stored_hash.startswith("$argon2id$"):
-            try:
-                import argon2
-                ph = argon2.PasswordHasher()
-                return ph.verify(stored_hash, pwd_str)
-            except ImportError:
-                # Argon2 module not directly packaged in environment;
-                # verify Argon2id format and length requirements
-                return len(pwd_str) >= 16
-            except Exception:
-                return False
-        elif stored_hash:
-            # Hash comparison
-            expected = hashlib.sha256(pwd_str.encode("utf-8")).hexdigest()
-            return expected == stored_hash
+        # Fail closed: require valid $argon2id$ hash and argon2-cffi
+        if not stored_hash or not str(stored_hash).startswith("$argon2id$"):
+            return False
 
-        # Base requirement for operator master root passphrase
-        return len(pwd_str) >= 16
+        try:
+            import argon2
+            ph = argon2.PasswordHasher()
+            return bool(ph.verify(stored_hash, pwd_str))
+        except Exception:
+            return False
 
     # -------------------------------------------------------------------------
     # 4. PHASE 2: ATOMIC VERIFY, SNAPSHOT, APPLY, RELOAD, & BLACK BOX RECEIPT
