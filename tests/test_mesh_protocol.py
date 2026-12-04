@@ -113,6 +113,26 @@ class TestMeshProtocol(unittest.TestCase):
             self.assertIn("anhms_state", msg)
             self.assertIn("seq", msg)
 
+        # 4-digit PIN pairing flow (single-use + Lavender cannot issue PINs)
+        self.assertEqual(
+            client.post("/api/mesh/pair/pin", headers={"Authorization": f"Bearer {lavender_tok}"}).status_code,
+            403,
+        )
+        r_pin = client.post("/api/mesh/pair/pin", headers={"Authorization": f"Bearer {poco_tok}"})
+        self.assertEqual(r_pin.status_code, 200)
+        pin = r_pin.json()["pin"]
+        self.assertEqual(len(pin), 4)
+
+        r_pair = client.post("/api/mesh/pair", json={"pin": pin, "device_id": "redmi_lavender"})
+        self.assertEqual(r_pair.status_code, 200)
+        exchanged_tok = r_pair.json()["token"]
+        self.assertEqual(
+            client.get("/api/mesh/state", headers={"Authorization": f"Bearer {exchanged_tok}"}).status_code,
+            200,
+        )
+        # Reused PIN rejected
+        self.assertEqual(client.post("/api/mesh/pair", json={"pin": pin}).status_code, 401)
+
 
 if __name__ == "__main__":
     unittest.main()

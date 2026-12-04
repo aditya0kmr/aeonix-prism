@@ -3,12 +3,13 @@ Canonical 14-State MESH Event Protocol (AZ-034) mapped to 11 ANHMS Character Sta
 Enforces monotonic seq cursor, idempotent command_id deduplication, and schema validation.
 """
 
+import secrets
 import threading
 import time
 import uuid
 from collections import OrderedDict
 from enum import Enum
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 
 class MeshRuntimeState(str, Enum):
@@ -164,3 +165,37 @@ class MeshStateStore:
 
 
 MESH_STORE = MeshStateStore()
+
+
+class PairingPinManager:
+    """Single-use, 5-minute TTL, rate-limited 4-digit PIN -> Bearer token exchange."""
+
+    def __init__(self, ttl_seconds: int = 300, max_attempts: int = 5) -> None:
+        self._lock = threading.Lock()
+        self._ttl = ttl_seconds
+        self._max_attempts = max_attempts
+        self._pins: Dict[str, Dict[str, Any]] = {}
+        self._failed_attempts = 0
+
+    def create_pin(self, fixed_pin: Optional[str] = None) -> str:
+        pin = fixed_pin or f"{secrets.randbelow(10000):04d}"
+        with self._lock:
+            self._failed_attempts = 0
+            self._pins[pin] = {"expires_at": time.time() + self._ttl, "used": False}
+        return pin
+
+    def verify_and_consume(self, pin: str) -> Tuple[bool, str]:
+        clean = (pin or "").strip()
+        with self._lock:
+            if self._failed_attempts >= self._max_attempts:
+                return False, "TOO_MANY_ATTEMPTS"
+            rec = self._pins.get(clean)
+            if not rec or rec["used"] or time.time() > rec["expires_at"]:
+                self._failed_attempts += 1
+                return False, "INVALID_OR_EXPIRED_PIN"
+            rec["used"] = True
+            self._failed_attempts = 0
+            return True, "OK"
+
+
+PAIRING_PINS = PairingPinManager()

@@ -2187,6 +2187,7 @@ PUBLIC_ENDPOINTS = {
     ("GET", "/api/status"),
     ("GET", "/ui/ptt"),
     ("POST", "/api/ptt/bootstrap"),
+    ("POST", "/api/mesh/pair"),
 }
 
 PTT_OPERATOR_ALLOWED_ENDPOINTS = {
@@ -2379,6 +2380,30 @@ middleware = [
     ),
     Middleware(CentralAuthMiddleware),
 ]
+
+async def post_mesh_pair(request):
+    """Exchanges a single-use 4-digit PIN (issued on POCO) for a ROLE_LAVENDER_CLIENT Bearer token."""
+    body = await request.json()
+    pin = str(body.get("pin") or "").strip()
+    device_id = str(body.get("device_id") or "redmi_lavender").strip()
+    from aeonix.core.mesh_protocol import PAIRING_PINS
+    ok, reason = PAIRING_PINS.verify_and_consume(pin)
+    if not ok:
+        code = 429 if reason == "TOO_MANY_ATTEMPTS" else 401
+        return JSONResponse({"error": reason}, status_code=code)
+    token = issue_device_token(device_id, ROLE_LAVENDER_CLIENT)
+    return JSONResponse({"success": True, "token": token, "role": ROLE_LAVENDER_CLIENT, "device_id": device_id})
+
+
+async def post_mesh_pair_pin(request):
+    """POCO-only endpoint to issue a fresh 4-digit pairing PIN."""
+    auth_role, _ = get_request_identity(request)
+    if auth_role != ROLE_POCO_CORE:
+        return JSONResponse({"error": "FORBIDDEN: PIN generation allowed on POCO only"}, status_code=403)
+    from aeonix.core.mesh_protocol import PAIRING_PINS
+    pin = PAIRING_PINS.create_pin()
+    return JSONResponse({"success": True, "pin": pin, "ttl_seconds": 300})
+
 
 async def get_mesh_state(request):
     """Returns current canonical 14-state MESH snapshot + ANHMS character state."""
@@ -2897,6 +2922,8 @@ app = Starlette(
         Route("/api/fleet/force-multipliers", get_api_force_multipliers, methods=["GET"]),
         Route("/api/fleet/superpowers", get_api_frontier_superpowers, methods=["GET"]),
         Route("/api/fleet/matrix", get_api_fleet_matrix, methods=["GET"]),
+        Route("/api/mesh/pair", post_mesh_pair, methods=["POST"]),
+        Route("/api/mesh/pair/pin", post_mesh_pair_pin, methods=["POST"]),
         Route("/api/mesh/state", get_mesh_state, methods=["GET"]),
         Route("/api/mesh/agents", get_mesh_agents, methods=["GET"]),
         Route("/api/mesh/command", post_mesh_command, methods=["POST"]),
