@@ -58,7 +58,7 @@ class AadyaTopologyRewireEngine:
         {"agent_id": "AZ-045", "name": "ORACLE", "role": "RESEARCH_SYNTHESIZER", "mcp_tools": ["arxiv_indexer"]},
         {"agent_id": "AZ-056", "name": "SENTINEL", "role": "ROOT_COMMIT_GUARD", "mcp_tools": ["argon2_auth"]},
         {"agent_id": "AZ-067", "name": "VOX", "role": "SPEECH_INTERFACE", "mcp_tools": ["piper_tts"]},
-        {"agent_id": "AZ-076", "name": "VOLT", "role": "POWER_TELEMETRY", "mcp_tools": ["battery_sensor"]},
+        {"agent_id": "AZ-076", "name": "GEO-EYE", "role": "POWER_AND_GEO_TELEMETRY", "mcp_tools": ["battery_sensor"]},
         {"agent_id": "AZ-108", "name": "AEONIX_PRIME", "role": "WORKSTATION_OFFLOAD", "mcp_tools": ["rpc_mesh"]},
         {"agent_id": "AZ-109", "name": "OVERLORD", "role": "FLEET_ORCHESTRATOR", "mcp_tools": ["dag_dispatcher"]},
     ]

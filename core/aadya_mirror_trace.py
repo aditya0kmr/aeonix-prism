@@ -3,7 +3,7 @@ AADYA PRIME MIRROR-TRACE Authorized Self-OSINT Footprint Radar Engine
 Governing Canon: Agents-That-Are-Important-1.pdf, Section 8.6 (Subsystem 3)
 
 MIRROR-TRACE:
-1. Authorized self-OSINT footprint radar integrating OSINT-ARMORY (AZ-105) and SHADOW-WATCH (AZ-057).
+1. Authorized self-OSINT footprint radar integrating OSINT-ARMORY (AZ-105), SHADOW-WATCH (AZ-075), and SIGNAL (AZ-057).
 2. Perceptual image hashing (pHash) contract for visual matching and Hamming distance evaluation (threshold <= 8).
 3. Discovers user's own public profiles, handles, photos, and video appearances across open web sources.
 4. Generates immediate security alerts for:
