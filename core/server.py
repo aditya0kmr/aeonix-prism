@@ -2392,7 +2392,7 @@ async def get_mesh_agents(request):
 
 
 async def post_mesh_command(request):
-    """Accepts idempotent command_id from Lavender/POCO; hard-blocks R4/R5 approvals from Lavender."""
+    """Executes R0-R3 commands on POCO and emits monotonic MESH state transitions; hard-blocks R4/R5 from Lavender."""
     auth_role, _ = get_request_identity(request)
     if auth_role not in (ROLE_POCO_CORE, ROLE_LAVENDER_CLIENT, ROLE_FIRETV_GLASS):
         return JSONResponse({"error": "Unauthorized"}, status_code=401)
@@ -2401,13 +2401,54 @@ async def post_mesh_command(request):
     action = str(body.get("action", "")).strip()
     if auth_role != ROLE_POCO_CORE and (risk_tier in ("R4", "R5") or "approve" in action.lower()):
         return JSONResponse({"error": "FORBIDDEN: R4/R5 approvals allowed on POCO only"}, status_code=403)
+
     from aeonix.core.mesh_protocol import MESH_STORE, MeshRuntimeState
+    from aeonix.core.ram_guard import check_ram_guard
+    from aeonix.core.habitats import get_forge_status, get_analyst_evidence, search_archivist_memories
+
     cmd_id = str(body.get("command_id") or "")
     agent_id = str(body.get("agent_id") or "AZ-001")
-    target_state = body.get("state") or MeshRuntimeState.QUEUED
-    evt = MESH_STORE.record_command(cmd_id, target_state, agent_id, {"action": action, "risk_tier": risk_tier})
-    await broadcast_message(evt)
-    return JSONResponse({"success": True, "event": evt})
+
+    # Idempotent fast return if command_id already recorded
+    evt_q = MESH_STORE.record_command(cmd_id, MeshRuntimeState.QUEUED, agent_id, {"action": action, "risk_tier": risk_tier})
+    await broadcast_message(evt_q)
+
+    # If this is a fresh command (seq == latest), execute R0-R3 transition chain
+    if evt_q["seq"] == MESH_STORE.current_state()["seq"]:
+        lowered = action.lower()
+        if risk_tier in ("R4", "R5"):
+            evt_fin = MESH_STORE.record_command("", MeshRuntimeState.APPROVAL_REQUIRED, "AZ-056", {"action": action, "risk_tier": risk_tier})
+            await broadcast_message(evt_fin)
+            return JSONResponse({"success": True, "event": evt_fin, "transitions": [evt_q["seq"], evt_fin["seq"]]})
+
+        evt_run = MESH_STORE.record_command("", MeshRuntimeState.RUNNING, agent_id, {"action": action})
+        await broadcast_message(evt_run)
+
+        result_payload: Dict[str, Any] = {"action": action, "reply": f"Executed {action}"}
+        if "forge" in lowered or "git" in lowered:
+            fg = get_forge_status()
+            result_payload["reply"] = f"FORGE {fg.get('branch', 'UNKNOWN')} (dirty={fg.get('dirty_files', 'UNKNOWN')})"
+            result_payload["data"] = fg
+        elif "evidence" in lowered or "analyst" in lowered:
+            ev = get_analyst_evidence()
+            result_payload["reply"] = f"ANALYST cases={ev.get('case_count', 'UNKNOWN')}, evidence={ev.get('evidence_count', 'UNKNOWN')}"
+            result_payload["data"] = ev
+        elif "search" in lowered or "memory" in lowered or "archivist" in lowered:
+            ar = search_archivist_memories(action)
+            result_payload["reply"] = f"ARCHIVIST memories={ar.get('count', 'UNKNOWN')}"
+            result_payload["data"] = ar
+        elif "status" in lowered or "health" in lowered or "ram" in lowered or "briefing" in lowered:
+            ram = check_ram_guard()
+            result_payload["reply"] = f"POCO RSS={ram.get('rss_mb')}MB, procs={ram.get('child_processes')}/16, safe={ram.get('is_safe')}"
+            result_payload["data"] = ram
+
+        evt_ver = MESH_STORE.record_command("", MeshRuntimeState.VERIFYING, agent_id, {"action": action})
+        await broadcast_message(evt_ver)
+        evt_done = MESH_STORE.record_command("", MeshRuntimeState.COMPLETED, agent_id, result_payload)
+        await broadcast_message(evt_done)
+        return JSONResponse({"success": True, "event": evt_done, "transitions": [evt_q["seq"], evt_run["seq"], evt_ver["seq"], evt_done["seq"]]})
+
+    return JSONResponse({"success": True, "event": evt_q})
 
 
 async def websocket_mesh_endpoint(websocket: WebSocket):

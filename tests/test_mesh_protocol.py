@@ -82,19 +82,24 @@ class TestMeshProtocol(unittest.TestCase):
         )
         self.assertEqual(r_r4.status_code, 403)
 
-        # Normal command from Lavender succeeds with idempotency
+        # Normal command from Lavender executes R0-R3 transition chain with idempotency
         r_ok1 = client.post(
             "/api/mesh/command",
             headers={"Authorization": f"Bearer {lavender_tok}"},
-            json={"command_id": "c-ok-1", "action": "briefing", "agent_id": "AZ-001"},
+            json={"command_id": "c-ok-1", "action": "status briefing", "agent_id": "AZ-001"},
         )
         self.assertEqual(r_ok1.status_code, 200)
+        body1 = r_ok1.json()
+        self.assertEqual(body1["event"]["state"], "COMPLETED")
+        self.assertEqual(len(body1["transitions"]), 4)
+        self.assertEqual(body1["transitions"], sorted(body1["transitions"]))
+
         r_ok2 = client.post(
             "/api/mesh/command",
             headers={"Authorization": f"Bearer {lavender_tok}"},
-            json={"command_id": "c-ok-1", "action": "briefing", "agent_id": "AZ-001"},
+            json={"command_id": "c-ok-1", "action": "status briefing", "agent_id": "AZ-001"},
         )
-        self.assertEqual(r_ok2.json()["event"]["seq"], r_ok1.json()["event"]["seq"])
+        self.assertEqual(r_ok2.json()["event"]["seq"], body1["transitions"][0])
 
         # /ws/mesh rejects ?token= query param
         with self.assertRaises(Exception):
