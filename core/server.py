@@ -2328,6 +2328,8 @@ class CentralAuthMiddleware(BaseHTTPMiddleware):
                     ("GET", "/api/mesh/chronos/timeline"),
                     ("GET", "/api/mesh/spectra/channels"),
                     ("POST", "/api/mesh/spectra/search"),
+                    ("GET", "/api/mesh/exocortex/status"),
+                    ("POST", "/api/mesh/exocortex/offload"),
                 }
                 or (request.method == "GET" and clean_path.startswith("/api/mesh/habitat/"))
             ):
@@ -2766,6 +2768,31 @@ async def post_mesh_spectra_search(request):
     return JSONResponse(search_channels(q, limit=15))
 
 
+async def get_mesh_exocortex_status(request):
+    auth_role, _ = get_request_identity(request)
+    if auth_role not in (ROLE_POCO_CORE, ROLE_LAVENDER_CLIENT, ROLE_FIRETV_GLASS):
+        return JSONResponse({"error": "Unauthorized"}, status_code=401)
+    from aeonix.core.exocortex_bridge import get_exocortex_status
+    return JSONResponse(await get_exocortex_status())
+
+
+async def post_mesh_exocortex_offload(request):
+    auth_role, _ = get_request_identity(request)
+    if auth_role not in (ROLE_POCO_CORE, ROLE_LAVENDER_CLIENT, ROLE_FIRETV_GLASS):
+        return JSONResponse({"error": "Unauthorized"}, status_code=401)
+    from aeonix.core.exocortex_bridge import offload_to_exocortex
+    body = await request.json()
+    res = await offload_to_exocortex(
+        agent=str(body.get("agent") or "ORACLE"),
+        prompt=str(body.get("prompt") or ""),
+        privacy_scope=str(body.get("privacy_scope") or "PUBLIC_SAFE"),
+        risk_tier=str(body.get("risk_tier") or "R1"),
+        job_id=body.get("job_id"),
+    )
+    status_code = 403 if res.get("status") in ("BLOCKED", "FORBIDDEN", "QUARANTINED_LOCAL_ONLY") else 200
+    return JSONResponse(res, status_code=status_code)
+
+
 app = Starlette(
     routes=[
         Route("/operator", get_operator_console, methods=["GET"]),
@@ -2884,6 +2911,8 @@ app = Starlette(
         Route("/api/mesh/chronos/timeline", get_mesh_chronos_timeline, methods=["GET"]),
         Route("/api/mesh/spectra/channels", get_mesh_spectra_channels, methods=["GET"]),
         Route("/api/mesh/spectra/search", post_mesh_spectra_search, methods=["POST"]),
+        Route("/api/mesh/exocortex/status", get_mesh_exocortex_status, methods=["GET"]),
+        Route("/api/mesh/exocortex/offload", post_mesh_exocortex_offload, methods=["POST"]),
         WebSocketRoute("/ws", websocket_endpoint),
         WebSocketRoute("/ws/mesh", websocket_mesh_endpoint),
     ],
