@@ -2323,6 +2323,11 @@ class CentralAuthMiddleware(BaseHTTPMiddleware):
                     ("GET", "/api/mesh/analyst/evidence"),
                     ("GET", "/api/mesh/archivist/search"),
                     ("GET", "/api/mesh/forge/status"),
+                    ("GET", "/api/mesh/sentinel/chamber"),
+                    ("GET", "/api/mesh/navigator/missions"),
+                    ("GET", "/api/mesh/chronos/timeline"),
+                    ("GET", "/api/mesh/spectra/channels"),
+                    ("POST", "/api/mesh/spectra/search"),
                 }
                 or (request.method == "GET" and clean_path.startswith("/api/mesh/habitat/"))
             ):
@@ -2458,6 +2463,19 @@ async def post_mesh_command(request):
             ram = check_ram_guard()
             result_payload["reply"] = f"POCO RSS={ram.get('rss_mb')}MB, procs={ram.get('child_processes')}/16, safe={ram.get('is_safe')}"
             result_payload["data"] = ram
+        elif lowered.startswith("play "):
+            from aeonix.core.spectra_mesh import search_channels
+            ch_query = action[5:].strip()
+            sp = search_channels(ch_query, limit=1)
+            if sp["channels"]:
+                ch = sp["channels"][0]
+                result_payload["route_used"] = "spectra_fast_path"
+                result_payload["reply"] = f"Playing {ch['name']}"
+                result_payload["stream_url"] = ch["url"]
+                result_payload["channel"] = ch
+            else:
+                result_payload["route_used"] = "spectra_fast_path"
+                result_payload["reply"] = f"No channel matched '{ch_query}'"
         else:
             routed = await resilient_route_async(action, privacy_scope=privacy_scope)
             result_payload["reply"] = routed.get("reply", "")
@@ -2705,6 +2723,49 @@ async def get_mesh_forge_status(request):
     return JSONResponse(get_forge_status())
 
 
+async def get_mesh_sentinel_chamber(request):
+    auth_role, _ = get_request_identity(request)
+    if auth_role not in (ROLE_POCO_CORE, ROLE_LAVENDER_CLIENT, ROLE_FIRETV_GLASS):
+        return JSONResponse({"error": "Unauthorized"}, status_code=401)
+    from aeonix.core.habitats import get_sentinel_chamber
+    return JSONResponse(get_sentinel_chamber())
+
+
+async def get_mesh_navigator_missions(request):
+    auth_role, _ = get_request_identity(request)
+    if auth_role not in (ROLE_POCO_CORE, ROLE_LAVENDER_CLIENT, ROLE_FIRETV_GLASS):
+        return JSONResponse({"error": "Unauthorized"}, status_code=401)
+    from aeonix.core.habitats import get_navigator_missions
+    return JSONResponse(get_navigator_missions())
+
+
+async def get_mesh_chronos_timeline(request):
+    auth_role, _ = get_request_identity(request)
+    if auth_role not in (ROLE_POCO_CORE, ROLE_LAVENDER_CLIENT, ROLE_FIRETV_GLASS):
+        return JSONResponse({"error": "Unauthorized"}, status_code=401)
+    from aeonix.core.habitats import get_chronos_timeline
+    return JSONResponse(get_chronos_timeline())
+
+
+async def get_mesh_spectra_channels(request):
+    auth_role, _ = get_request_identity(request)
+    if auth_role not in (ROLE_POCO_CORE, ROLE_LAVENDER_CLIENT, ROLE_FIRETV_GLASS):
+        return JSONResponse({"error": "Unauthorized"}, status_code=401)
+    from aeonix.core.spectra_mesh import search_channels
+    q = request.query_params.get("q", "")
+    return JSONResponse(search_channels(q, limit=25))
+
+
+async def post_mesh_spectra_search(request):
+    auth_role, _ = get_request_identity(request)
+    if auth_role not in (ROLE_POCO_CORE, ROLE_LAVENDER_CLIENT, ROLE_FIRETV_GLASS):
+        return JSONResponse({"error": "Unauthorized"}, status_code=401)
+    from aeonix.core.spectra_mesh import search_channels
+    body = await request.json()
+    q = str(body.get("query") or "")
+    return JSONResponse(search_channels(q, limit=15))
+
+
 app = Starlette(
     routes=[
         Route("/operator", get_operator_console, methods=["GET"]),
@@ -2818,6 +2879,11 @@ app = Starlette(
         Route("/api/mesh/analyst/evidence", get_mesh_analyst_evidence, methods=["GET"]),
         Route("/api/mesh/archivist/search", get_mesh_archivist_search, methods=["GET"]),
         Route("/api/mesh/forge/status", get_mesh_forge_status, methods=["GET"]),
+        Route("/api/mesh/sentinel/chamber", get_mesh_sentinel_chamber, methods=["GET"]),
+        Route("/api/mesh/navigator/missions", get_mesh_navigator_missions, methods=["GET"]),
+        Route("/api/mesh/chronos/timeline", get_mesh_chronos_timeline, methods=["GET"]),
+        Route("/api/mesh/spectra/channels", get_mesh_spectra_channels, methods=["GET"]),
+        Route("/api/mesh/spectra/search", post_mesh_spectra_search, methods=["POST"]),
         WebSocketRoute("/ws", websocket_endpoint),
         WebSocketRoute("/ws/mesh", websocket_mesh_endpoint),
     ],

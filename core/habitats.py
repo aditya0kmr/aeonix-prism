@@ -38,6 +38,27 @@ PILOT_HABITATS: Dict[str, Dict[str, Any]] = {
         "endpoint": "/api/mesh/forge/status",
         "zones": ["PRESENCE", "WORK", "INFORMATION"],
     },
+    "AZ-056": {
+        "agent_id": "AZ-056",
+        "name": "SENTINEL",
+        "habitat_title": "Security Chamber",
+        "endpoint": "/api/mesh/sentinel/chamber",
+        "zones": ["PRESENCE", "WORK", "INFORMATION"],
+    },
+    "AZ-037": {
+        "agent_id": "AZ-037",
+        "name": "NAVIGATOR",
+        "habitat_title": "Mission Control",
+        "endpoint": "/api/mesh/navigator/missions",
+        "zones": ["PRESENCE", "WORK", "INFORMATION"],
+    },
+    "AZ-015": {
+        "agent_id": "AZ-015",
+        "name": "CHRONOS",
+        "habitat_title": "Temporal Observatory",
+        "endpoint": "/api/mesh/chronos/timeline",
+        "zones": ["PRESENCE", "WORK", "INFORMATION"],
+    },
 }
 
 
@@ -137,3 +158,97 @@ def get_forge_status(repo_dir: Optional[str] = None) -> Dict[str, Any]:
             "dirty_files": "UNKNOWN",
             "recent_commits": [],
         }
+
+
+def get_sentinel_chamber(db_path: Optional[str] = None) -> Dict[str, Any]:
+    try:
+        audits = query_db(
+            "SELECT id, actor, action, result, timestamp FROM audit_log ORDER BY id DESC LIMIT 10;",
+            db_path=db_path,
+        )
+        pending = query_db(
+            "SELECT id, action_type, target, risk_level FROM sentinel_requests WHERE status='PENDING' ORDER BY created_at DESC LIMIT 10;",
+            db_path=db_path,
+        )
+        return {
+            "agent_id": "AZ-056",
+            "status": "AVAILABLE",
+            "finance_lock": "ACTIVE",
+            "privacy_gate": "ACTIVE",
+            "pending_count": len(pending),
+            "pending": [
+                {"id": r[0], "action_type": r[1], "target": r[2], "risk_level": r[3]}
+                for r in pending
+            ],
+            "audit_count": len(audits),
+            "audits": [
+                {"id": r[0], "actor": r[1], "action": r[2], "result": r[3], "ts": r[4]}
+                for r in audits
+            ],
+        }
+    except Exception:
+        return {
+            "agent_id": "AZ-056",
+            "status": "UNKNOWN",
+            "finance_lock": "ACTIVE",
+            "privacy_gate": "ACTIVE",
+            "pending_count": "UNKNOWN",
+            "pending": [],
+            "audit_count": "UNKNOWN",
+            "audits": [],
+        }
+
+
+def get_navigator_missions(db_path: Optional[str] = None) -> Dict[str, Any]:
+    try:
+        rows = query_db(
+            "SELECT id, title, status, created_at FROM missions ORDER BY created_at DESC LIMIT 15;",
+            db_path=db_path,
+        )
+        return {
+            "agent_id": "AZ-037",
+            "status": "AVAILABLE" if rows else "UNKNOWN",
+            "mission_count": len(rows),
+            "missions": [
+                {"id": r[0], "title": r[1], "status": r[2], "created_at": r[3]}
+                for r in rows
+            ],
+        }
+    except Exception:
+        return {
+            "agent_id": "AZ-037",
+            "status": "UNKNOWN",
+            "mission_count": "UNKNOWN",
+            "missions": [],
+        }
+
+
+def get_chronos_timeline(db_path: Optional[str] = None) -> Dict[str, Any]:
+    tasks_count: Any = "UNKNOWN"
+    events_count: Any = "UNKNOWN"
+    latest_backup = "UNKNOWN"
+    try:
+        t_rows = query_db("SELECT id, title, status FROM tasks ORDER BY id DESC LIMIT 10;", db_path=db_path)
+        tasks_count = len(t_rows)
+    except Exception:
+        pass
+    try:
+        e_rows = query_db("SELECT id, event_type, created_at FROM events ORDER BY id DESC LIMIT 10;", db_path=db_path)
+        events_count = len(e_rows)
+    except Exception:
+        pass
+    try:
+        bkp_dir = os.path.expanduser("~/.aeonix/backups")
+        if os.path.isdir(bkp_dir):
+            files = sorted(os.listdir(bkp_dir))
+            if files:
+                latest_backup = files[-1]
+    except Exception:
+        pass
+    return {
+        "agent_id": "AZ-015",
+        "status": "AVAILABLE" if tasks_count != "UNKNOWN" or events_count != "UNKNOWN" else "UNKNOWN",
+        "tasks_count": tasks_count,
+        "events_count": events_count,
+        "latest_backup": latest_backup,
+    }
