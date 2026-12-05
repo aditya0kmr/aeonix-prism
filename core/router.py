@@ -389,11 +389,17 @@ async def resilient_route_async(
     models_dir = os.path.expanduser("~/aeonix/models")
     has_gguf = os.path.isdir(models_dir) and any(f.endswith(".gguf") for f in os.listdir(models_dir))
     if has_gguf:
+        try:
+            from aeonix.core.llama_runner import select_local_mode
+            local_mode = select_local_mode(clean_prompt)
+        except Exception:
+            local_mode = "fast"
+        local_temp = 0.2 if local_mode == "code" else 0.85 if local_mode == "rp" else 0.6
         local_text = llama_runner.generate(
             [{"role": "user", "content": clean_prompt}],
-            mode="fast",
-            max_tokens=64,
-            temperature=0.6,
+            mode=local_mode,
+            max_tokens=96,
+            temperature=local_temp,
         )
         llama_runner.stop_server()
         if local_text:
@@ -402,6 +408,7 @@ async def resilient_route_async(
                 "blocked": False,
                 "state": "COMPLETED",
                 "route_used": "local_nova_qwen",
+                "model": local_mode,
                 "redacted": scrub["redacted"],
                 "redacted_fields": scrub["redacted_fields"],
                 "reply": local_text,

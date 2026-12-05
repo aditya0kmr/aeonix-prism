@@ -9,6 +9,33 @@ from aeonix.core.ram_guard import check_ram_guard, check_model_ram_guard, MODEL_
 
 MODEL_FAST = os.path.expanduser("~/aeonix/models/qwen2.5-0.5b-instruct-q4_k_m.gguf")
 MODEL_DEEP = os.path.expanduser("~/aeonix/models/qwen2.5-1.5b-instruct-q4_k_m.gguf")
+MODEL_RP = os.path.expanduser("~/aeonix/models/Gemmasutra-Mini-2B-v1-Q6_K.gguf")
+MODEL_CHAT = os.path.expanduser("~/aeonix/models/Huihui-Qwen3-4B-Instruct-2507-abliterated.Q4_K_M.gguf")
+MODEL_CODE = os.path.expanduser("~/aeonix/models/Huihui-Qwen3.5-4B-Claude-4.6-Opus-abliterated.i1-IQ4_XS.gguf")
+
+LOCAL_MODEL_MAP = {
+    "fast": (MODEL_FAST, "0.5B"),
+    "deep": (MODEL_DEEP, "1.5B"),
+    "rp": (MODEL_RP, "3B"),
+    "chat": (MODEL_CHAT, "3B"),
+    "code": (MODEL_CODE, "3B"),
+}
+
+
+def select_local_mode(prompt: str) -> str:
+    """Omni-route prompt to best installed local GGUF role: code / rp / chat / fast."""
+    q = (prompt or "").lower()
+    if any(k in q for k in ("code", "python", "bash", "sql", "regex", "debug", "script", "function", "git", "bug")):
+        if os.path.exists(MODEL_CODE):
+            return "code"
+    if any(k in q for k in ("roleplay", "story", "feel", "mood", "romantic", "intimate", "flirt", "affection", "persona")):
+        if os.path.exists(MODEL_RP):
+            return "rp"
+    if os.path.exists(MODEL_CHAT):
+        return "chat"
+    if os.path.exists(MODEL_DEEP):
+        return "deep"
+    return "fast"
 LOG_DIR = os.path.expanduser("~/aeonix/data/logs")
 LOG_FILE = os.path.join(LOG_DIR, "llama_runner.log")
 
@@ -77,11 +104,16 @@ class LlamaRunner:
         - 1.5B ('deep'): >= 2.5 GB free RAM
         Does NOT silently downgrade unless allow_fallback=True.
         """
-        target_model = MODEL_DEEP if model_mode == "deep" else MODEL_FAST
-        tier_name = "1.5B" if model_mode == "deep" else "0.5B"
+        target_model, tier_name = LOCAL_MODEL_MAP.get(model_mode, (MODEL_FAST, "0.5B"))
+        if not os.path.exists(target_model):
+            if allow_fallback and os.path.exists(MODEL_FAST):
+                target_model, tier_name = MODEL_FAST, "0.5B"
+                model_mode = "fast"
+            else:
+                return False
 
         # If already running with the requested model, reuse it
-        if self.is_running() and self.current_model == target_model:
+        if self.is_running() and (self.current_model == target_model or (self.current_model is None and model_mode == "fast")):
             return True
 
         # If running with a different model, stop first
@@ -91,14 +123,17 @@ class LlamaRunner:
         # Pre-inference RAM guard
         ram = check_model_ram_guard(tier_name)
         if not ram["is_safe"]:
-            if model_mode == "deep" and allow_fallback:
-                fallback_ram = check_model_ram_guard("0.5B")
-                if fallback_ram["is_safe"]:
-                    print(f"[LlamaRunner] Insufficient RAM for 1.5B ({ram['available_mb']}MB). Explicit fallback to 0.5B enabled.")
-                    return self.start_server(model_mode="fast", allow_fallback=False)
-                else:
-                    print(f"[LlamaRunner] Aborting start: RAM guard triggered even for 0.5B fallback ({fallback_ram['available_mb']}MB available)")
-                    return False
+            if model_mode != "fast" and allow_fallback:
+                for fb_mode in ("deep", "fast"):
+                    fb_path, fb_tier = LOCAL_MODEL_MAP[fb_mode]
+                    if not os.path.exists(fb_path):
+                        continue
+                    fallback_ram = check_model_ram_guard(fb_tier)
+                    if fallback_ram["is_safe"]:
+                        print(f"[LlamaRunner] Insufficient RAM for {model_mode} ({ram['available_mb']}MB). Falling back to {fb_mode}.")
+                        return self.start_server(model_mode=fb_mode, allow_fallback=False)
+                print(f"[LlamaRunner] Aborting start: RAM guard triggered even for 0.5B fallback")
+                return False
             else:
                 print(f"[LlamaRunner] Aborting start: RAM guard triggered for {tier_name} ({ram['available_mb']}MB available < {ram['threshold_mb']}MB required)")
                 return False
@@ -228,10 +263,11 @@ class LlamaRunner:
         messages: List[Dict[str, str]],
         mode: str = "fast",
         max_tokens: int = 60,
-        temperature: float = 0.6
+        temperature: float = 0.6,
+        allow_fallback: bool = True,
     ) -> Optional[str]:
         """Generates completion via OpenAI-compatible endpoint."""
-        ok = self.start_server(model_mode=mode)
+        ok = self.start_server(model_mode=mode, allow_fallback=allow_fallback)
         if not ok:
             return None
 
