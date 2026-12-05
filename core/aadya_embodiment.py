@@ -46,6 +46,8 @@ PERSONALITY_MODES = (
     "THEATRICAL",
 )
 SENSITIVE_MODES = ("AFFECTION", "ROMANTIC", "THEATRICAL")
+BODY_PRESETS = ("original", "petite", "athletic", "curvy", "custom")
+HAIR_STYLES = ("Natural Waves", "Sleek Updo", "Soft Fringe", "Layered Shoulder")
 
 DEFAULT_NEUROCHEM_100 = {
     "dopamine_sim": 58.0,
@@ -121,6 +123,12 @@ def _default_state() -> Dict[str, Any]:
         "wardrobe": {
             "current_outfit": OUTFIT_CATALOG[0],
             "auto_style": True,
+        },
+        "appearance": {
+            "body_preset": "original",
+            "hair_style": HAIR_STYLES[0],
+            "face_identity_lock": True,
+            "expression": "CALM",
         },
         "environment": {
             "current_environment": ENVIRONMENT_CATALOG[0]["name"],
@@ -230,6 +238,18 @@ def _ensure_db(db_path: Path = DEFAULT_EMBODIMENT_DB) -> sqlite3.Connection:
         )
         """
     )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS aadya_scheduled_comms (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            kind TEXT NOT NULL DEFAULT 'MESSAGE',
+            message TEXT NOT NULL,
+            due_at REAL NOT NULL,
+            status TEXT NOT NULL DEFAULT 'PENDING',
+            created_at REAL NOT NULL
+        )
+        """
+    )
     conn.commit()
     return conn
 
@@ -300,10 +320,13 @@ def load_embodiment_state(db_path: Path = DEFAULT_EMBODIMENT_DB) -> Dict[str, An
                 )
                 conn.commit()
         st["mood_label"] = _derive_mood(st.get("neurochem", {}), st.get("personality_mode", "EVERYDAY"))
+        st.setdefault("appearance", {})["expression"] = st["mood_label"]
         st["catalogs"] = {
             "outfits": OUTFIT_CATALOG,
             "environments": ENVIRONMENT_CATALOG,
             "modes": list(PERSONALITY_MODES),
+            "body_presets": list(BODY_PRESETS),
+            "hair_styles": list(HAIR_STYLES),
         }
         return st
     finally:
@@ -314,6 +337,7 @@ def _save_state(st: Dict[str, Any], db_path: Path = DEFAULT_EMBODIMENT_DB) -> Di
     st["updated_at"] = time.time()
     _recompute_neurochem_derived(st)
     st["mood_label"] = _derive_mood(st.get("neurochem", {}), st.get("personality_mode", "EVERYDAY"))
+    st.setdefault("appearance", {})["expression"] = st["mood_label"]
     conn = _ensure_db(db_path)
     try:
         to_store = {k: v for k, v in st.items() if k != "catalogs"}
@@ -328,6 +352,8 @@ def _save_state(st: Dict[str, Any], db_path: Path = DEFAULT_EMBODIMENT_DB) -> Di
         "outfits": OUTFIT_CATALOG,
         "environments": ENVIRONMENT_CATALOG,
         "modes": list(PERSONALITY_MODES),
+        "body_presets": list(BODY_PRESETS),
+        "hair_styles": list(HAIR_STYLES),
     }
     return st
 
@@ -476,6 +502,19 @@ def update_embodiment_state(
 
     if "auto_style" in patch:
         st["wardrobe"]["auto_style"] = bool(patch["auto_style"])
+
+    bp = patch.get("body_preset")
+    if isinstance(bp, str) and bp.strip().lower() in BODY_PRESETS:
+        st.setdefault("appearance", {})["body_preset"] = bp.strip().lower()
+
+    hs = patch.get("hair_style")
+    if isinstance(hs, str) and hs.strip():
+        matched_hs = next((h for h in HAIR_STYLES if h.lower() == hs.strip().lower()), None)
+        if matched_hs:
+            st.setdefault("appearance", {})["hair_style"] = matched_hs
+
+    if "face_identity_lock" in patch and actor == "user":
+        st.setdefault("appearance", {})["face_identity_lock"] = bool(patch["face_identity_lock"])
 
     env_name = patch.get("environment")
     if isinstance(env_name, str) and env_name.strip():
@@ -720,3 +759,84 @@ def reset_personality_traits(db_path: Path = DEFAULT_EMBODIMENT_DB) -> Dict[str,
     st["personality_traits"] = dict(DEFAULT_PERSONALITY_TRAITS)
     _save_state(st, db_path)
     return {"ok": True, "traits": st["personality_traits"]}
+
+
+def schedule_communication(
+    kind: str,
+    message: str,
+    delay_sec: int = 0,
+    db_path: Path = DEFAULT_EMBODIMENT_DB,
+) -> Dict[str, Any]:
+    k = (kind or "MESSAGE").strip().upper()
+    if k not in ("MESSAGE", "CALL"):
+        return {"ok": False, "error": "kind must be MESSAGE or CALL"}
+    msg = (message or "").strip()[:240]
+    if not msg:
+        return {"ok": False, "error": "message is required"}
+    now_ts = time.time()
+    due_at = now_ts + max(0, int(delay_sec))
+    conn = _ensure_db(db_path)
+    try:
+        cur = conn.execute(
+            "INSERT INTO aadya_scheduled_comms (kind, message, due_at, status, created_at) VALUES (?, ?, ?, 'PENDING', ?)",
+            (k, msg, due_at, now_ts),
+        )
+        conn.commit()
+        return {"ok": True, "id": cur.lastrowid, "kind": k, "message": msg, "due_at": due_at, "status": "PENDING"}
+    finally:
+        conn.close()
+
+
+def list_scheduled_comms(limit: int = 20, db_path: Path = DEFAULT_EMBODIMENT_DB) -> List[Dict[str, Any]]:
+    if not db_path.exists():
+        return []
+    conn = _ensure_db(db_path)
+    try:
+        rows = conn.execute(
+            "SELECT id, kind, message, due_at, status, created_at FROM aadya_scheduled_comms ORDER BY id DESC LIMIT ?",
+            (max(1, min(limit, 50)),),
+        ).fetchall()
+        return [
+            {"id": r[0], "kind": r[1], "message": r[2], "due_at": r[3], "status": r[4], "created_at": r[5]}
+            for r in rows
+        ]
+    finally:
+        conn.close()
+
+
+def evaluate_due_communications(
+    now_ts: Optional[float] = None,
+    now_hour: Optional[int] = None,
+    db_path: Path = DEFAULT_EMBODIMENT_DB,
+) -> Dict[str, Any]:
+    """Processes due scheduled messages & proactive calls while enforcing quiet hours and caps."""
+    if not db_path.exists():
+        return {"processed": 0, "dispatched": []}
+    ts = time.time() if now_ts is None else float(now_ts)
+    hour = datetime.datetime.now().hour if now_hour is None else int(now_hour) % 24
+    st = load_embodiment_state(db_path)
+    prefs = st["calling_prefs"]
+
+    conn = _ensure_db(db_path)
+    dispatched: List[Dict[str, Any]] = []
+    try:
+        rows = conn.execute(
+            "SELECT id, kind, message FROM aadya_scheduled_comms WHERE status = 'PENDING' AND due_at <= ? ORDER BY id ASC LIMIT 10",
+            (ts,),
+        ).fetchall()
+        for cid, kind, msg in rows:
+            if kind == "CALL":
+                res = handle_call_action("trigger_proactive", reason=msg, now_hour=hour, db_path=db_path)
+                new_status = "DISPATCHED" if res.get("ok") else "BLOCKED"
+            else:
+                quiet = prefs.get("quiet_mode", False) or st.get("personality_mode") == "QUIET"
+                in_qh = prefs.get("quiet_hours_enabled", True) and _is_in_quiet_hours(
+                    hour, int(prefs.get("quiet_hours_start", 22)), int(prefs.get("quiet_hours_end", 7))
+                )
+                new_status = "BLOCKED" if (quiet or in_qh) else "DISPATCHED"
+            conn.execute("UPDATE aadya_scheduled_comms SET status = ? WHERE id = ?", (new_status, cid))
+            dispatched.append({"id": cid, "kind": kind, "message": msg, "status": new_status})
+        conn.commit()
+    finally:
+        conn.close()
+    return {"processed": len(dispatched), "dispatched": dispatched}

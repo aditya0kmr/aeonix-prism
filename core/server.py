@@ -2334,6 +2334,8 @@ class CentralAuthMiddleware(BaseHTTPMiddleware):
                     ("DELETE", "/api/mesh/aadya/calls/history"),
                     ("GET", "/api/mesh/aadya/personality"),
                     ("POST", "/api/mesh/aadya/personality"),
+                    ("GET", "/api/mesh/aadya/schedule"),
+                    ("POST", "/api/mesh/aadya/schedule"),
                     ("GET", "/api/mesh/chronos/timeline"),
                     ("GET", "/api/mesh/spectra/channels"),
                     ("POST", "/api/mesh/spectra/search"),
@@ -2634,6 +2636,34 @@ async def post_aadya_personality(request):
         delta=float(body.get("delta", 0.0)),
         reason=str(body.get("reason", "")),
         source=str(body.get("source", "user")),
+    )
+    return JSONResponse(res, status_code=200 if res.get("ok") else 400)
+
+
+async def get_aadya_schedule(request):
+    """Lists scheduled AADYA proactive calls & messages."""
+    auth_role, _ = get_request_identity(request)
+    if auth_role not in (ROLE_POCO_CORE, ROLE_LAVENDER_CLIENT, ROLE_FIRETV_GLASS):
+        return JSONResponse({"error": "Unauthorized"}, status_code=401)
+    from aeonix.core.aadya_embodiment import list_scheduled_comms
+    items = list_scheduled_comms()
+    return JSONResponse({"count": len(items), "scheduled": items})
+
+
+async def post_aadya_schedule(request):
+    """Schedules a proactive call/message or evaluates due communications."""
+    auth_role, _ = get_request_identity(request)
+    if auth_role not in (ROLE_POCO_CORE, ROLE_LAVENDER_CLIENT, ROLE_FIRETV_GLASS):
+        return JSONResponse({"error": "Unauthorized"}, status_code=401)
+    body = await request.json() or {}
+    from aeonix.core.aadya_embodiment import evaluate_due_communications, schedule_communication
+    if body.get("evaluate_due"):
+        res = evaluate_due_communications()
+        return JSONResponse(res)
+    res = schedule_communication(
+        kind=str(body.get("kind", "MESSAGE")),
+        message=str(body.get("message", "")),
+        delay_sec=int(body.get("delay_sec", 0)),
     )
     return JSONResponse(res, status_code=200 if res.get("ok") else 400)
 
@@ -3063,6 +3093,8 @@ app = Starlette(
         Route("/api/mesh/aadya/calls/history", delete_aadya_call_history, methods=["DELETE"]),
         Route("/api/mesh/aadya/personality", get_aadya_personality, methods=["GET"]),
         Route("/api/mesh/aadya/personality", post_aadya_personality, methods=["POST"]),
+        Route("/api/mesh/aadya/schedule", get_aadya_schedule, methods=["GET"]),
+        Route("/api/mesh/aadya/schedule", post_aadya_schedule, methods=["POST"]),
         Route("/api/mesh/chronos/timeline", get_mesh_chronos_timeline, methods=["GET"]),
         Route("/api/mesh/spectra/channels", get_mesh_spectra_channels, methods=["GET"]),
         Route("/api/mesh/spectra/search", post_mesh_spectra_search, methods=["POST"]),

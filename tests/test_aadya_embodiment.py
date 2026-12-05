@@ -8,13 +8,16 @@ from aeonix.core.auth import ROLE_LAVENDER_CLIENT, issue_device_token
 from core.aadya_embodiment import (
     apply_neuro_decay,
     clear_call_history,
+    evaluate_due_communications,
     evolve_personality_trait,
     get_personality_state,
     handle_call_action,
     list_call_history,
+    list_scheduled_comms,
     load_embodiment_state,
     reset_personality_traits,
     rollback_personality_trait,
+    schedule_communication,
     update_embodiment_state,
 )
 from core.server import app
@@ -202,6 +205,32 @@ class TestAadyaEmbodimentAndCalling(unittest.TestCase):
             s_exp = load_embodiment_state(db)
             self.assertEqual(s_exp["personality_mode"], "EVERYDAY")
             self.assertFalse(s_exp["intimate_mode_enabled"])
+
+    def test_phase4_body_presets_and_phase5_scheduled_comms(self):
+        import time
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "p45.db"
+            st = update_embodiment_state(
+                {"body_preset": "athletic", "hair_style": "Sleek Updo", "face_identity_lock": True},
+                actor="user",
+                db_path=db,
+            )
+            self.assertEqual(st["appearance"]["body_preset"], "athletic")
+            self.assertEqual(st["appearance"]["hair_style"], "Sleek Updo")
+            self.assertTrue(st["appearance"]["face_identity_lock"])
+
+            # Phase 5: schedule proactive message & call, evaluate during daytime
+            m1 = schedule_communication("MESSAGE", "Morning project check-in", delay_sec=0, db_path=db)
+            c1 = schedule_communication("CALL", "Evening summary call", delay_sec=0, db_path=db)
+            self.assertTrue(m1["ok"] and c1["ok"])
+            self.assertEqual(len(list_scheduled_comms(db_path=db)), 2)
+
+            # Call blocked because aadya_can_initiate is False; message allowed at 14:00
+            ev1 = evaluate_due_communications(now_ts=time.time() + 1, now_hour=14, db_path=db)
+            self.assertEqual(ev1["processed"], 2)
+            statuses = {d["kind"]: d["status"] for d in ev1["dispatched"]}
+            self.assertEqual(statuses["MESSAGE"], "DISPATCHED")
+            self.assertEqual(statuses["CALL"], "BLOCKED")
 
 
 if __name__ == "__main__":
