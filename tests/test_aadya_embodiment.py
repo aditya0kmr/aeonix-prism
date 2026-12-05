@@ -169,6 +169,40 @@ class TestAadyaEmbodimentAndCalling(unittest.TestCase):
             self.assertTrue(rst["ok"])
             self.assertEqual(rst["traits"]["curiosity"], 78.0)
 
+    def test_phase2_sensitive_modes_sliders_and_session_expiry(self):
+        import json, sqlite3, time
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "p2.db"
+            # AADYA cannot self-enable ROMANTIC or AFFECTION mode
+            s_blk = update_embodiment_state({"personality_mode": "ROMANTIC"}, actor="aadya", db_path=db)
+            self.assertEqual(s_blk["personality_mode"], "EVERYDAY")
+
+            # User enables AFFECTION with 15m timer and intensity controls
+            s_aff = update_embodiment_state(
+                {
+                    "personality_mode": "AFFECTION",
+                    "mode_controls": {"affection_intensity": 75, "romantic_interest": 40, "session_duration_min": 15},
+                },
+                actor="user",
+                db_path=db,
+            )
+            self.assertEqual(s_aff["personality_mode"], "AFFECTION")
+            self.assertEqual(s_aff["mood_label"], "AFFECTIONATE")
+            self.assertEqual(s_aff["mode_controls"]["affection_intensity"], 75)
+            self.assertGreater(s_aff["mode_controls"]["session_expires_at"], time.time())
+
+            # Simulate expired session timestamp -> load_embodiment_state auto-resets to EVERYDAY
+            conn = sqlite3.connect(str(db))
+            row = json.loads(conn.execute("SELECT state_json FROM aadya_embodiment_state WHERE id = 1").fetchone()[0])
+            row["mode_controls"]["session_expires_at"] = time.time() - 5.0
+            conn.execute("UPDATE aadya_embodiment_state SET state_json = ? WHERE id = 1", (json.dumps(row),))
+            conn.commit()
+            conn.close()
+
+            s_exp = load_embodiment_state(db)
+            self.assertEqual(s_exp["personality_mode"], "EVERYDAY")
+            self.assertFalse(s_exp["intimate_mode_enabled"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -36,7 +36,16 @@ ENVIRONMENT_CATALOG = [
     {"name": "Deep Focus Study", "lighting": "COOL_SLATE", "accent_hex": "#7BE0C3"},
 ]
 
-PERSONALITY_MODES = ("EVERYDAY", "WORK_FOCUS", "WARM_COMPANION", "QUIET")
+PERSONALITY_MODES = (
+    "EVERYDAY",
+    "WORK_FOCUS",
+    "WARM_COMPANION",
+    "QUIET",
+    "AFFECTION",
+    "ROMANTIC",
+    "THEATRICAL",
+)
+SENSITIVE_MODES = ("AFFECTION", "ROMANTIC", "THEATRICAL")
 
 DEFAULT_NEUROCHEM_100 = {
     "dopamine_sim": 58.0,
@@ -100,6 +109,15 @@ def _default_state() -> Dict[str, Any]:
         "mood_label": "CALM",
         "personality_mode": "EVERYDAY",
         "intimate_mode_enabled": False,
+        "mode_controls": {
+            "affection_intensity": 25,
+            "romantic_interest": 0,
+            "flirting_frequency": 0,
+            "theatrical_intensity": 0,
+            "jealousy_sim": 0,
+            "session_duration_min": 0,
+            "session_expires_at": 0.0,
+        },
         "wardrobe": {
             "current_outfit": OUTFIT_CATALOG[0],
             "auto_style": True,
@@ -146,6 +164,12 @@ def _derive_mood(neuro: Dict[str, float], personality_mode: str) -> str:
         return "QUIET"
     if personality_mode == "WORK_FOCUS":
         return "FOCUSED"
+    if personality_mode == "AFFECTION":
+        return "AFFECTIONATE"
+    if personality_mode == "ROMANTIC":
+        return "ROMANTIC"
+    if personality_mode == "THEATRICAL":
+        return "PLAYFUL"
     dop = float(neuro.get("dopamine_sim", 0.5))
     oxy = float(neuro.get("oxytocin_sim", 0.5))
     ser = float(neuro.get("serotonin_sim", 0.6))
@@ -262,6 +286,19 @@ def load_embodiment_state(db_path: Path = DEFAULT_EMBODIMENT_DB) -> Dict[str, An
             conn.commit()
         else:
             st = _merge_defaults(json.loads(row[0]))
+        mc = st.get("mode_controls", {})
+        exp = float(mc.get("session_expires_at", 0.0) or 0.0)
+        if exp > 0.0 and time.time() >= exp:
+            if st.get("personality_mode") in SENSITIVE_MODES or st.get("intimate_mode_enabled"):
+                st["personality_mode"] = "EVERYDAY"
+                st["intimate_mode_enabled"] = False
+                mc["session_expires_at"] = 0.0
+                mc["session_duration_min"] = 0
+                conn.execute(
+                    "INSERT OR REPLACE INTO aadya_embodiment_state (id, state_json, updated_at) VALUES (1, ?, ?)",
+                    (json.dumps({k: v for k, v in st.items() if k != "catalogs"}), time.time()),
+                )
+                conn.commit()
         st["mood_label"] = _derive_mood(st.get("neurochem", {}), st.get("personality_mode", "EVERYDAY"))
         st["catalogs"] = {
             "outfits": OUTFIT_CATALOG,
@@ -371,11 +408,21 @@ def update_embodiment_state(
     # Rule 5: Restarting Lavender must not silently reactivate an optional intimate session
     if patch.get("session_started"):
         st["intimate_mode_enabled"] = False
+        if st.get("personality_mode") in SENSITIVE_MODES:
+            st["personality_mode"] = "EVERYDAY"
+        st["mode_controls"]["session_expires_at"] = 0.0
+        st["mode_controls"]["session_duration_min"] = 0
         return _save_state(st, db_path)
 
     if patch.get("reset_to_everyday"):
         st["personality_mode"] = "EVERYDAY"
         st["intimate_mode_enabled"] = False
+        st["mode_controls"]["romantic_interest"] = 0
+        st["mode_controls"]["flirting_frequency"] = 0
+        st["mode_controls"]["theatrical_intensity"] = 0
+        st["mode_controls"]["jealousy_sim"] = 0
+        st["mode_controls"]["session_duration_min"] = 0
+        st["mode_controls"]["session_expires_at"] = 0.0
         st["calling_prefs"]["quiet_mode"] = False
         st["wardrobe"]["current_outfit"] = OUTFIT_CATALOG[0]
         st["environment"] = {
@@ -389,9 +436,31 @@ def update_embodiment_state(
 
     mode = patch.get("personality_mode")
     if isinstance(mode, str) and mode.upper() in PERSONALITY_MODES:
-        st["personality_mode"] = mode.upper()
-        if mode.upper() == "QUIET":
-            st["calling_prefs"]["quiet_mode"] = True
+        target_mode = mode.upper()
+        # Safety rule: AADYA cannot self-enable sensitive modes
+        if target_mode in SENSITIVE_MODES and actor != "user":
+            pass
+        else:
+            st["personality_mode"] = target_mode
+            if target_mode == "QUIET":
+                st["calling_prefs"]["quiet_mode"] = True
+                st["intimate_mode_enabled"] = False
+                st["mode_controls"]["session_expires_at"] = 0.0
+
+    mc_patch = patch.get("mode_controls")
+    if isinstance(mc_patch, dict):
+        mc = st.setdefault("mode_controls", {})
+        for k in ("affection_intensity", "romantic_interest", "flirting_frequency", "theatrical_intensity", "jealousy_sim"):
+            if k in mc_patch and actor == "user":
+                mc[k] = max(0, min(100, int(mc_patch[k])))
+        if "session_duration_min" in mc_patch and actor == "user":
+            dur = int(mc_patch["session_duration_min"])
+            if dur in (15, 30, 60):
+                mc["session_duration_min"] = dur
+                mc["session_expires_at"] = time.time() + dur * 60.0
+            else:
+                mc["session_duration_min"] = 0
+                mc["session_expires_at"] = 0.0
 
     if "intimate_mode_enabled" in patch:
         if actor == "user":
