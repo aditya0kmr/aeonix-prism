@@ -305,6 +305,30 @@ def handle_crown_command(
             "data": {"aeonix_prism": prism, "client_lavender": lavender},
         }
 
+    if lowered in ("reset everyday", "reset to everyday", "everyday mode"):
+        from core.aadya_embodiment import update_embodiment_state
+        st = update_embodiment_state({"reset_to_everyday": True}, actor="user")
+        return {
+            "action": text,
+            "reply": f"AADYA reset to EVERYDAY ({st['wardrobe']['current_outfit']}, {st['environment']['current_environment']})",
+            "route_used": "aadya_embodiment",
+            "soft_guardrail": guard["decision"],
+            "redacted": False,
+            "data": st,
+        }
+
+    if lowered in ("mood", "outfit", "wardrobe", "embodiment"):
+        from core.aadya_embodiment import load_embodiment_state
+        st = load_embodiment_state()
+        return {
+            "action": text,
+            "reply": f"AADYA Mood={st['mood_label']} ({st['personality_mode']}), Outfit={st['wardrobe']['current_outfit']}, Env={st['environment']['current_environment']}",
+            "route_used": "aadya_embodiment",
+            "soft_guardrail": guard["decision"],
+            "redacted": False,
+            "data": st,
+        }
+
     if any(k in lowered for k in ("briefing", "crown status", "crown")):
         ram = check_ram_guard()
         forge = get_forge_status()

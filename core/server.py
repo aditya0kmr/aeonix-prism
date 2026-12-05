@@ -2327,6 +2327,9 @@ class CentralAuthMiddleware(BaseHTTPMiddleware):
                     ("GET", "/api/mesh/sentinel/chamber"),
                     ("GET", "/api/mesh/navigator/missions"),
                     ("GET", "/api/mesh/missions"),
+                    ("GET", "/api/mesh/aadya/embodiment"),
+                    ("POST", "/api/mesh/aadya/embodiment"),
+                    ("POST", "/api/mesh/aadya/call"),
                     ("GET", "/api/mesh/chronos/timeline"),
                     ("GET", "/api/mesh/spectra/channels"),
                     ("POST", "/api/mesh/spectra/search"),
@@ -2531,6 +2534,50 @@ async def get_mesh_missions(request):
     from aeonix.core.aadya_crown_ops import list_missions
     items = list_missions(limit=25)
     return JSONResponse({"count": len(items), "missions": items})
+
+
+async def get_aadya_embodiment(request):
+    """Returns AADYA simulated neurochemistry, personality mode, wardrobe, environment & calling prefs."""
+    auth_role, _ = get_request_identity(request)
+    if auth_role not in (ROLE_POCO_CORE, ROLE_LAVENDER_CLIENT, ROLE_FIRETV_GLASS):
+        return JSONResponse({"error": "Unauthorized"}, status_code=401)
+    from aeonix.core.aadya_embodiment import load_embodiment_state
+    return JSONResponse(load_embodiment_state())
+
+
+async def post_aadya_embodiment(request):
+    """Updates AADYA wardrobe, environment, personality mode, or calling preferences."""
+    auth_role, _ = get_request_identity(request)
+    if auth_role not in (ROLE_POCO_CORE, ROLE_LAVENDER_CLIENT, ROLE_FIRETV_GLASS):
+        return JSONResponse({"error": "Unauthorized"}, status_code=401)
+    body = await request.json()
+    from aeonix.core.aadya_embodiment import update_embodiment_state
+    updated = update_embodiment_state(body if isinstance(body, dict) else {}, actor="user")
+    return JSONResponse(updated)
+
+
+async def post_aadya_call(request):
+    """Controls two-way AADYA call session (start, mute, unmute, end, trigger_proactive) and broadcasts MESH state."""
+    auth_role, _ = get_request_identity(request)
+    if auth_role not in (ROLE_POCO_CORE, ROLE_LAVENDER_CLIENT, ROLE_FIRETV_GLASS):
+        return JSONResponse({"error": "Unauthorized"}, status_code=401)
+    body = await request.json()
+    action = str((body or {}).get("action", "")).strip()
+    reason = str((body or {}).get("reason", "")).strip()
+    from aeonix.core.aadya_embodiment import handle_call_action
+    from aeonix.core.mesh_protocol import MESH_STORE, MeshRuntimeState
+    res = handle_call_action(action, reason=reason)
+    if not res.get("ok"):
+        return JSONResponse(res, status_code=409)
+    call_status = res["call"]["status"]
+    mesh_state = (
+        MeshRuntimeState.WAITING_FOR_INPUT if call_status == "IN_CALL"
+        else MeshRuntimeState.RUNNING if call_status == "RINGING"
+        else MeshRuntimeState.AVAILABLE
+    )
+    evt = MESH_STORE.record_command("", mesh_state, "AZ-001", {"call_status": call_status, "reason": reason})
+    await broadcast_message(evt)
+    return JSONResponse({"ok": True, "call": res["call"], "state": res["state"], "event": evt})
 
 
 async def get_mesh_router_health(request):
@@ -2951,6 +2998,9 @@ app = Starlette(
         Route("/api/mesh/sentinel/chamber", get_mesh_sentinel_chamber, methods=["GET"]),
         Route("/api/mesh/navigator/missions", get_mesh_navigator_missions, methods=["GET"]),
         Route("/api/mesh/missions", get_mesh_missions, methods=["GET"]),
+        Route("/api/mesh/aadya/embodiment", get_aadya_embodiment, methods=["GET"]),
+        Route("/api/mesh/aadya/embodiment", post_aadya_embodiment, methods=["POST"]),
+        Route("/api/mesh/aadya/call", post_aadya_call, methods=["POST"]),
         Route("/api/mesh/chronos/timeline", get_mesh_chronos_timeline, methods=["GET"]),
         Route("/api/mesh/spectra/channels", get_mesh_spectra_channels, methods=["GET"]),
         Route("/api/mesh/spectra/search", post_mesh_spectra_search, methods=["POST"]),
