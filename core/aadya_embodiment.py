@@ -294,6 +294,12 @@ def _ensure_db(db_path: Path = DEFAULT_EMBODIMENT_DB) -> sqlite3.Connection:
         )
         """
     )
+    try:
+        conn.execute(
+            "CREATE VIRTUAL TABLE IF NOT EXISTS aadya_memories_fts USING fts5(content, category, tokenize='porter')"
+        )
+    except sqlite3.OperationalError:
+        pass
     conn.commit()
     return conn
 
@@ -712,15 +718,24 @@ def handle_call_action(
 
     if act == "end":
         prev = st["active_call"]
+        started_at = float(prev.get("started_at", 0.0))
         _record_call_history(
             prev.get("call_id", ""),
             prev.get("initiator", "user"),
             "COMPLETED",
             prev.get("reason", ""),
-            float(prev.get("started_at", 0.0)),
+            started_at,
             now_ts,
             db_path=db_path,
         )
+        if started_at > 0:
+            dur_s = max(0, int(now_ts - started_at))
+            reason_txt = (prev.get("reason") or "voice session").strip()
+            store_user_memory(
+                f"Call completed ({dur_s}s, mode={st.get('personality_mode', 'EVERYDAY')}): {reason_txt}",
+                category="call_summary",
+                db_path=db_path,
+            )
         st["active_call"] = {"call_id": "", "status": "IDLE", "initiator": "", "reason": "", "started_at": 0.0}
         st = _save_state(st, db_path)
         return {"ok": True, "call": st["active_call"], "state": st}
@@ -1163,10 +1178,18 @@ def store_user_memory(
     conn = _ensure_db(db_path)
     try:
         now = time.time()
+        cat = (category or "user_memory")[:40]
         cur = conn.execute(
             "INSERT INTO aadya_memories (category, content, created_at) VALUES (?, ?, ?)",
-            ((category or "user_memory")[:40], clean, now),
+            (cat, clean, now),
         )
+        try:
+            conn.execute(
+                "INSERT INTO aadya_memories_fts (rowid, content, category) VALUES (?, ?, ?)",
+                (cur.lastrowid, clean, cat),
+            )
+        except sqlite3.OperationalError:
+            pass
         conn.commit()
         return {"ok": True, "id": cur.lastrowid, "content": clean, "created_at": now}
     finally:
@@ -1180,18 +1203,29 @@ def recall_user_memories(
 ) -> List[Dict[str, Any]]:
     if not db_path.exists():
         return []
-    tokens = [t.strip().lower() for t in (query or "").split() if len(t.strip()) >= 3][:4]
+    tokens = ["".join(ch for ch in t.lower() if ch.isalnum()) for t in (query or "").split()]
+    tokens = [t for t in tokens if len(t) >= 3][:4]
     conn = _ensure_db(db_path)
     try:
+        rows: List[Any] = []
         if tokens:
-            clauses = " OR ".join("LOWER(content) LIKE ?" for _ in tokens)
-            params = [f"%{t}%" for t in tokens] + [max(1, min(limit, 10))]
-            rows = conn.execute(
-                f"SELECT id, category, content, created_at FROM aadya_memories WHERE {clauses} ORDER BY id DESC LIMIT ?",
-                tuple(params),
-            ).fetchall()
-        else:
-            rows = []
+            try:
+                fts_query = " OR ".join(f"{t}*" for t in tokens)
+                rows = conn.execute(
+                    "SELECT m.id, m.category, m.content, m.created_at "
+                    "FROM aadya_memories_fts f JOIN aadya_memories m ON m.id = f.rowid "
+                    "WHERE aadya_memories_fts MATCH ? ORDER BY rank LIMIT ?",
+                    (fts_query, max(1, min(limit, 10))),
+                ).fetchall()
+            except sqlite3.OperationalError:
+                rows = []
+            if not rows:
+                clauses = " OR ".join("LOWER(content) LIKE ?" for _ in tokens)
+                params = [f"%{t}%" for t in tokens] + [max(1, min(limit, 10))]
+                rows = conn.execute(
+                    f"SELECT id, category, content, created_at FROM aadya_memories WHERE {clauses} ORDER BY id DESC LIMIT ?",
+                    tuple(params),
+                ).fetchall()
         if not rows:
             rows = conn.execute(
                 "SELECT id, category, content, created_at FROM aadya_memories ORDER BY id DESC LIMIT ?",

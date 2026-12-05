@@ -312,6 +312,22 @@ class TestAadyaEmbodimentAndCalling(unittest.TestCase):
             self.assertEqual(st["personality_mode"], "EVERYDAY")
             self.assertFalse(st["intimate_mode_enabled"])
 
+    def test_fts5_stemmed_recall_and_post_call_summary(self):
+        from aeonix.core.aadya_embodiment import recall_user_memories, store_user_memory
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "fts.db"
+            store_user_memory("Building Filament shaders for Lavender", db_path=db)
+            # Stemmed/prefix FTS5 query ("shader") should match "shaders"
+            hits = recall_user_memories("shader", db_path=db)
+            self.assertTrue(any("Filament shaders" in h["content"] for h in hits))
+
+            # Ending a call logs a call_summary memory
+            handle_call_action("start", "Architecture review", db_path=db)
+            handle_call_action("end", db_path=db)
+            call_hits = recall_user_memories("Architecture review", db_path=db)
+            self.assertTrue(any(h["category"] == "call_summary" for h in call_hits))
+
 
 if __name__ == "__main__":
     unittest.main()
