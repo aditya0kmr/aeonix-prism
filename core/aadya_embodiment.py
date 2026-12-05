@@ -590,6 +590,25 @@ def update_embodiment_state(
             else:
                 st["calling_prefs"][k] = bool(val)
 
+    if "auto_adapt" in patch and patch.get("auto_adapt"):
+        mode = st.get("personality_mode", "EVERYDAY")
+        if st["wardrobe"].get("wardrobe_autonomy") in ("AUTOMATIC", "INDEPENDENT"):
+            if mode == "WORK_FOCUS":
+                st["wardrobe"]["current_outfit"] = "Technical Field Jacket"
+            elif mode in ("WARM_COMPANION", "AFFECTION", "ROMANTIC"):
+                st["wardrobe"]["current_outfit"] = "Minimal Evening Charcoal"
+            elif mode == "THEATRICAL":
+                st["wardrobe"]["current_outfit"] = "Creative Studio Knit"
+            else:
+                st["wardrobe"]["current_outfit"] = "Basalt Tailored Blazer"
+        if not st.get("environment", {}).get("environment_locked", False) and st.get("environment", {}).get("environment_autonomy") in ("PROACTIVE", "CREATIVE"):
+            target_env = "Deep Focus Study" if mode == "WORK_FOCUS" else ("Evening Amber Lounge" if mode in ("WARM_COMPANION", "AFFECTION", "ROMANTIC") else "Central Residence")
+            matched_env = next((e for e in ENVIRONMENT_CATALOG if e["name"] == target_env), None)
+            if matched_env:
+                st["environment"]["current_environment"] = matched_env["name"]
+                st["environment"]["lighting"] = matched_env["lighting"]
+                st["environment"]["accent_hex"] = matched_env["accent_hex"]
+
     return _save_state(st, db_path)
 
 
