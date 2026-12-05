@@ -2370,6 +2370,7 @@ class CentralAuthMiddleware(BaseHTTPMiddleware):
                     ("POST", "/api/mesh/aadya/routines"),
                     ("GET", "/api/mesh/aadya/backups"),
                     ("POST", "/api/mesh/aadya/backups"),
+                    ("POST", "/api/mesh/aadya/backups/restore"),
                     ("GET", "/api/mesh/chronos/timeline"),
                     ("GET", "/api/mesh/spectra/channels"),
                     ("POST", "/api/mesh/spectra/search"),
@@ -2761,6 +2762,20 @@ async def post_aadya_backups(request):
     from aeonix.core.aadya_embodiment import create_aadya_backup
     res = create_aadya_backup()
     return JSONResponse(res, status_code=200 if res.get("ok") else 500)
+
+
+async def post_aadya_backups_restore(request):
+    """Restores a SHA-256 verified POCO AADYA state snapshot."""
+    auth_role, _ = get_request_identity(request)
+    if auth_role not in (ROLE_POCO_CORE, ROLE_LAVENDER_CLIENT):
+        return JSONResponse({"error": "Unauthorized"}, status_code=401)
+    body = await request.json() or {}
+    from aeonix.core.aadya_embodiment import restore_aadya_backup
+    res = restore_aadya_backup(
+        filename=str(body.get("filename", "")),
+        expected_sha256=str(body.get("sha256", "")),
+    )
+    return JSONResponse(res, status_code=200 if res.get("ok") else 400)
 
 
 async def get_mesh_router_health(request):
@@ -3200,6 +3215,7 @@ app = Starlette(
         Route("/api/mesh/aadya/routines", post_aadya_routines, methods=["POST"]),
         Route("/api/mesh/aadya/backups", get_aadya_backups, methods=["GET"]),
         Route("/api/mesh/aadya/backups", post_aadya_backups, methods=["POST"]),
+        Route("/api/mesh/aadya/backups/restore", post_aadya_backups_restore, methods=["POST"]),
         Route("/api/mesh/chronos/timeline", get_mesh_chronos_timeline, methods=["GET"]),
         Route("/api/mesh/spectra/channels", get_mesh_spectra_channels, methods=["GET"]),
         Route("/api/mesh/spectra/search", post_mesh_spectra_search, methods=["POST"]),

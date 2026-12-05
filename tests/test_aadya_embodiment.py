@@ -287,6 +287,31 @@ class TestAadyaEmbodimentAndCalling(unittest.TestCase):
             restricted = enrich_prompt_with_living_context("Adjust the lights", privacy_scope="RESTRICTED", db_path=db)
             self.assertNotIn("warm amber lighting", restricted)
 
+    def test_restore_aadya_backup_verifies_sha256_and_safety(self):
+        from aeonix.core.aadya_embodiment import create_aadya_backup, restore_aadya_backup
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "res.db"
+            bdir = Path(tmp) / "backups"
+            update_embodiment_state({"personality_mode": "ROMANTIC", "outfit": "Minimal Evening Charcoal"}, actor="user", db_path=db)
+            bk = create_aadya_backup(db_path=db, backup_dir=bdir)
+            self.assertTrue(bk["ok"])
+
+            # Mutate state after backup
+            update_embodiment_state({"outfit": "Basalt Tailored Blazer"}, actor="user", db_path=db)
+
+            # Wrong checksum must fail closed
+            bad = restore_aadya_backup(bk["filename"], expected_sha256="0" * 64, db_path=db, backup_dir=bdir)
+            self.assertFalse(bad["ok"])
+
+            # Valid checksum restores outfit while forcing EVERYDAY non-intimate safety
+            good = restore_aadya_backup(bk["filename"], expected_sha256=bk["sha256"], db_path=db, backup_dir=bdir)
+            self.assertTrue(good["ok"])
+            st = load_embodiment_state(db)
+            self.assertEqual(st["wardrobe"]["current_outfit"], "Minimal Evening Charcoal")
+            self.assertEqual(st["personality_mode"], "EVERYDAY")
+            self.assertFalse(st["intimate_mode_enabled"])
+
 
 if __name__ == "__main__":
     unittest.main()

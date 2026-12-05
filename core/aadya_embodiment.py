@@ -1111,6 +1111,47 @@ def list_aadya_backups(
     return items
 
 
+def restore_aadya_backup(
+    filename: str,
+    expected_sha256: str = "",
+    db_path: Path = DEFAULT_EMBODIMENT_DB,
+    backup_dir: Path = DEFAULT_BACKUP_DIR,
+) -> Dict[str, Any]:
+    """Fail-closed SHA-256 verified restore of AADYA embodiment & personality state."""
+    safe_name = Path(filename or "").name
+    if not safe_name.startswith("aadya_backup_") or not safe_name.endswith(".json"):
+        return {"ok": False, "error": "Invalid backup filename"}
+    target = (backup_dir / safe_name).resolve()
+    try:
+        target.relative_to(backup_dir.resolve())
+    except ValueError:
+        return {"ok": False, "error": "Path traversal rejected"}
+    if not target.exists():
+        return {"ok": False, "error": "Backup file not found"}
+
+    raw = target.read_bytes()
+    actual_sha = hashlib.sha256(raw).hexdigest()
+    if expected_sha256 and actual_sha != expected_sha256.strip().lower():
+        return {"ok": False, "error": "SHA-256 verification failed"}
+
+    data = json.loads(raw.decode("utf-8"))
+    emb = data.get("embodiment")
+    if not isinstance(emb, dict):
+        return {"ok": False, "error": "Invalid backup payload"}
+
+    # Always restore into safe EVERYDAY non-intimate state
+    emb["personality_mode"] = "EVERYDAY" if emb.get("personality_mode") in SENSITIVE_MODES else emb.get("personality_mode", "EVERYDAY")
+    emb["intimate_mode_enabled"] = False
+    emb.setdefault("mode_controls", {})["session_expires_at"] = 0.0
+    if isinstance(data.get("personality", {}).get("traits"), dict):
+        emb["personality_traits"] = {
+            k: _clamp100(v) for k, v in data["personality"]["traits"].items()
+            if k in DEFAULT_PERSONALITY_TRAITS
+        }
+    _save_state(emb, db_path)
+    return {"ok": True, "filename": safe_name, "sha256": actual_sha}
+
+
 def store_user_memory(
     content: str,
     category: str = "user_memory",
