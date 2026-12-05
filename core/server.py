@@ -175,6 +175,35 @@ async def lifespan(app: Starlette):
             except Exception:
                 pass
 
+    async def _handle_uds_client(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
+        try:
+            raw = await asyncio.wait_for(reader.readline(), timeout=2.0)
+            req = json.loads(raw.decode("utf-8")) if raw else {}
+            op = str(req.get("op") or "status").lower()
+            from aeonix.core.ram_guard import check_ram_guard
+            from aeonix.core.mesh_protocol import MESH_STORE
+            if op == "ram":
+                resp = check_ram_guard()
+            else:
+                resp = {"ok": True, "mesh": MESH_STORE.current_state(), "ram": check_ram_guard()}
+            writer.write((json.dumps(resp) + "\n").encode("utf-8"))
+            await writer.drain()
+        except Exception:
+            pass
+        finally:
+            writer.close()
+
+    from pathlib import Path
+    uds_path = Path(os.environ.get("AEONIX_UDS_PATH", "/tmp/aeonix_core.sock"))
+    uds_server = None
+    try:
+        if uds_path.exists():
+            uds_path.unlink()
+        uds_server = await asyncio.start_unix_server(_handle_uds_client, path=str(uds_path))
+        os.chmod(uds_path, 0o600)
+    except Exception:
+        uds_server = None
+
     comms_task = asyncio.create_task(_scheduled_comms_loop())
     yield
     comms_task.cancel()
@@ -182,6 +211,11 @@ async def lifespan(app: Starlette):
         await comms_task
     except asyncio.CancelledError:
         pass
+    if uds_server is not None:
+        uds_server.close()
+        await uds_server.wait_closed()
+        if uds_path.exists():
+            uds_path.unlink()
     discovery_service.stop()
     log_audit_event("SYSTEM", "daemon_stop", "aeonix_core", "ok", {})
 

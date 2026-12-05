@@ -3,6 +3,8 @@ Canonical 14-State MESH Event Protocol (AZ-034) mapped to 11 ANHMS Character Sta
 Enforces monotonic seq cursor, idempotent command_id deduplication, and schema validation.
 """
 
+import hashlib
+import json
 import secrets
 import threading
 import time
@@ -89,7 +91,8 @@ def build_mesh_event(
 ) -> Dict[str, Any]:
     rt_state = parse_runtime_state(state)
     anhms_state = RUNTIME_TO_ANHMS_STATE[rt_state]
-    return {
+    safe_payload = payload or {}
+    evt = {
         "type": "mesh_event",
         "schema_version": "2.0",
         "event_id": str(uuid.uuid4()),
@@ -99,8 +102,13 @@ def build_mesh_event(
         "agent_id": agent_id,
         "correlation_id": correlation_id or str(uuid.uuid4()),
         "timestamp": time.time(),
-        "payload": payload or {},
+        "freshness_ttl_ms": 5000,
+        "security_level": str(safe_payload.get("risk_tier") or "R1"),
+        "payload": safe_payload,
     }
+    canonical = json.dumps(evt, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
+    evt["hash"] = hashlib.sha256(canonical).hexdigest()
+    return evt
 
 
 class MeshStateStore:
