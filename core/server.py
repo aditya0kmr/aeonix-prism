@@ -2330,6 +2330,8 @@ class CentralAuthMiddleware(BaseHTTPMiddleware):
                     ("GET", "/api/mesh/aadya/embodiment"),
                     ("POST", "/api/mesh/aadya/embodiment"),
                     ("POST", "/api/mesh/aadya/call"),
+                    ("GET", "/api/mesh/aadya/calls/history"),
+                    ("DELETE", "/api/mesh/aadya/calls/history"),
                     ("GET", "/api/mesh/chronos/timeline"),
                     ("GET", "/api/mesh/spectra/channels"),
                     ("POST", "/api/mesh/spectra/search"),
@@ -2578,6 +2580,26 @@ async def post_aadya_call(request):
     evt = MESH_STORE.record_command("", mesh_state, "AZ-001", {"call_status": call_status, "reason": reason})
     await broadcast_message(evt)
     return JSONResponse({"ok": True, "call": res["call"], "state": res["state"], "event": evt})
+
+
+async def get_aadya_call_history(request):
+    """Returns persisted AADYA call history for Lavender."""
+    auth_role, _ = get_request_identity(request)
+    if auth_role not in (ROLE_POCO_CORE, ROLE_LAVENDER_CLIENT, ROLE_FIRETV_GLASS):
+        return JSONResponse({"error": "Unauthorized"}, status_code=401)
+    from aeonix.core.aadya_embodiment import list_call_history
+    items = list_call_history(limit=25)
+    return JSONResponse({"count": len(items), "history": items})
+
+
+async def delete_aadya_call_history(request):
+    """Clears AADYA call history (explicit user retention control)."""
+    auth_role, _ = get_request_identity(request)
+    if auth_role not in (ROLE_POCO_CORE, ROLE_LAVENDER_CLIENT, ROLE_FIRETV_GLASS):
+        return JSONResponse({"error": "Unauthorized"}, status_code=401)
+    from aeonix.core.aadya_embodiment import clear_call_history
+    deleted = clear_call_history()
+    return JSONResponse({"ok": True, "deleted": deleted})
 
 
 async def get_mesh_router_health(request):
@@ -3001,6 +3023,8 @@ app = Starlette(
         Route("/api/mesh/aadya/embodiment", get_aadya_embodiment, methods=["GET"]),
         Route("/api/mesh/aadya/embodiment", post_aadya_embodiment, methods=["POST"]),
         Route("/api/mesh/aadya/call", post_aadya_call, methods=["POST"]),
+        Route("/api/mesh/aadya/calls/history", get_aadya_call_history, methods=["GET"]),
+        Route("/api/mesh/aadya/calls/history", delete_aadya_call_history, methods=["DELETE"]),
         Route("/api/mesh/chronos/timeline", get_mesh_chronos_timeline, methods=["GET"]),
         Route("/api/mesh/spectra/channels", get_mesh_spectra_channels, methods=["GET"]),
         Route("/api/mesh/spectra/search", post_mesh_spectra_search, methods=["POST"]),

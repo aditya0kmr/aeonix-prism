@@ -4,13 +4,15 @@ AZ-001 AADYA Unified Living Embodiment & Autonomous Calling Engine.
 Implements:
 1. Simulated Neurochemistry & Mood Engine (strictly simulated, non-conscious).
 2. Personality & Mode Management (Everyday/Work/Warm/Quiet; optional modes default OFF;
-   AADYA cannot self-enable intimate modes; global RESET TO EVERYDAY always available).
+   AADYA cannot self-enable intimate modes; auto-expires on restart; global RESET TO EVERYDAY).
 3. Adaptive Wardrobe & Environment state persisted in SQLite WAL.
-4. Calling & Availability Control Panel + Proactive Call Engine (respects quiet_mode).
+4. Calling & Availability Control Panel + Proactive Call Engine (Quiet Hours, Daily Cap,
+   Rejected/Unanswered Cooldown, and Call History with clear/retention control).
 """
 
 from __future__ import annotations
 
+import datetime
 import json
 import sqlite3
 import time
@@ -35,6 +37,10 @@ ENVIRONMENT_CATALOG = [
 ]
 
 PERSONALITY_MODES = ("EVERYDAY", "WORK_FOCUS", "WARM_COMPANION", "QUIET")
+
+
+def _today_str() -> str:
+    return datetime.datetime.now().strftime("%Y-%m-%d")
 
 
 def _default_state() -> Dict[str, Any]:
@@ -69,6 +75,16 @@ def _default_state() -> Dict[str, Any]:
             "voice_notifications": True,
             "incoming_call_answering": True,
             "quiet_mode": False,
+            "quiet_hours_enabled": True,
+            "quiet_hours_start": 22,
+            "quiet_hours_end": 7,
+            "max_daily_proactive": 1,
+            "rejected_cooldown_sec": 3600,
+        },
+        "proactive_tracker": {
+            "day": _today_str(),
+            "calls_today": 0,
+            "last_rejected_at": 0.0,
         },
         "active_call": {
             "call_id": "",
@@ -98,6 +114,14 @@ def _derive_mood(neuro: Dict[str, float], personality_mode: str) -> str:
     return "ATTENTIVE"
 
 
+def _is_in_quiet_hours(hour: int, start_h: int, end_h: int) -> bool:
+    if start_h == end_h:
+        return False
+    if start_h < end_h:
+        return start_h <= hour < end_h
+    return hour >= start_h or hour < end_h
+
+
 def _ensure_db(db_path: Path = DEFAULT_EMBODIMENT_DB) -> sqlite3.Connection:
     db_path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(db_path))
@@ -111,8 +135,33 @@ def _ensure_db(db_path: Path = DEFAULT_EMBODIMENT_DB) -> sqlite3.Connection:
         )
         """
     )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS aadya_call_history (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            call_id TEXT NOT NULL,
+            initiator TEXT NOT NULL,
+            outcome TEXT NOT NULL,
+            reason TEXT NOT NULL DEFAULT '',
+            started_at REAL NOT NULL,
+            ended_at REAL NOT NULL,
+            duration_sec INTEGER NOT NULL DEFAULT 0
+        )
+        """
+    )
     conn.commit()
     return conn
+
+
+def _merge_defaults(st: Dict[str, Any]) -> Dict[str, Any]:
+    d = _default_state()
+    for k, v in d.items():
+        if k not in st:
+            st[k] = v
+        elif isinstance(v, dict) and isinstance(st[k], dict):
+            for sk, sv in v.items():
+                st[k].setdefault(sk, sv)
+    return st
 
 
 def load_embodiment_state(db_path: Path = DEFAULT_EMBODIMENT_DB) -> Dict[str, Any]:
@@ -126,8 +175,8 @@ def load_embodiment_state(db_path: Path = DEFAULT_EMBODIMENT_DB) -> Dict[str, An
                 (json.dumps(st), st["updated_at"]),
             )
             conn.commit()
-            return st
-        st = json.loads(row[0])
+        else:
+            st = _merge_defaults(json.loads(row[0]))
         st["mood_label"] = _derive_mood(st.get("neurochem", {}), st.get("personality_mode", "EVERYDAY"))
         st["catalogs"] = {
             "outfits": OUTFIT_CATALOG,
@@ -160,12 +209,83 @@ def _save_state(st: Dict[str, Any], db_path: Path = DEFAULT_EMBODIMENT_DB) -> Di
     return st
 
 
+def _record_call_history(
+    call_id: str,
+    initiator: str,
+    outcome: str,
+    reason: str,
+    started_at: float,
+    ended_at: float,
+    db_path: Path = DEFAULT_EMBODIMENT_DB,
+) -> None:
+    if not call_id:
+        return
+    dur = max(0, int(ended_at - started_at)) if started_at > 0 else 0
+    conn = _ensure_db(db_path)
+    try:
+        conn.execute(
+            """
+            INSERT INTO aadya_call_history (call_id, initiator, outcome, reason, started_at, ended_at, duration_sec)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (call_id, initiator or "user", outcome, reason or "", started_at, ended_at, dur),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def list_call_history(limit: int = 20, db_path: Path = DEFAULT_EMBODIMENT_DB) -> List[Dict[str, Any]]:
+    if not db_path.exists():
+        return []
+    conn = _ensure_db(db_path)
+    try:
+        rows = conn.execute(
+            """
+            SELECT call_id, initiator, outcome, reason, started_at, ended_at, duration_sec
+            FROM aadya_call_history ORDER BY id DESC LIMIT ?
+            """,
+            (max(1, min(limit, 100)),),
+        ).fetchall()
+        return [
+            {
+                "call_id": r[0],
+                "initiator": r[1],
+                "outcome": r[2],
+                "reason": r[3],
+                "started_at": r[4],
+                "ended_at": r[5],
+                "duration_sec": r[6],
+            }
+            for r in rows
+        ]
+    finally:
+        conn.close()
+
+
+def clear_call_history(db_path: Path = DEFAULT_EMBODIMENT_DB) -> int:
+    if not db_path.exists():
+        return 0
+    conn = _ensure_db(db_path)
+    try:
+        cur = conn.execute("DELETE FROM aadya_call_history")
+        conn.commit()
+        return cur.rowcount
+    finally:
+        conn.close()
+
+
 def update_embodiment_state(
     patch: Dict[str, Any],
     actor: str = "user",
     db_path: Path = DEFAULT_EMBODIMENT_DB,
 ) -> Dict[str, Any]:
     st = load_embodiment_state(db_path)
+
+    # Rule 5: Restarting Lavender must not silently reactivate an optional intimate session
+    if patch.get("session_started"):
+        st["intimate_mode_enabled"] = False
+        return _save_state(st, db_path)
 
     if patch.get("reset_to_everyday"):
         st["personality_mode"] = "EVERYDAY"
@@ -187,7 +307,6 @@ def update_embodiment_state(
         if mode.upper() == "QUIET":
             st["calling_prefs"]["quiet_mode"] = True
 
-    # Safety rule: AADYA cannot self-enable intimate mode; user explicit toggle only
     if "intimate_mode_enabled" in patch:
         if actor == "user":
             st["intimate_mode_enabled"] = bool(patch["intimate_mode_enabled"])
@@ -215,9 +334,13 @@ def update_embodiment_state(
 
     cp = patch.get("calling_prefs")
     if isinstance(cp, dict):
-        for k in st["calling_prefs"]:
-            if k in cp:
-                st["calling_prefs"][k] = bool(cp[k])
+        for k, val in cp.items():
+            if k not in st["calling_prefs"]:
+                continue
+            if k in ("quiet_hours_start", "quiet_hours_end", "max_daily_proactive", "rejected_cooldown_sec"):
+                st["calling_prefs"][k] = int(val)
+            else:
+                st["calling_prefs"][k] = bool(val)
 
     return _save_state(st, db_path)
 
@@ -225,11 +348,15 @@ def update_embodiment_state(
 def handle_call_action(
     action: str,
     reason: str = "",
+    now_hour: Optional[int] = None,
     db_path: Path = DEFAULT_EMBODIMENT_DB,
 ) -> Dict[str, Any]:
     st = load_embodiment_state(db_path)
     act = (action or "").strip().lower()
     prefs = st["calling_prefs"]
+    tracker = st["proactive_tracker"]
+    now_ts = time.time()
+    hour = datetime.datetime.now().hour if now_hour is None else int(now_hour) % 24
 
     if act == "start":
         if not prefs.get("user_can_call", True):
@@ -239,7 +366,7 @@ def handle_call_action(
             "status": "IN_CALL",
             "initiator": "user",
             "reason": reason or "User initiated voice call",
-            "started_at": time.time(),
+            "started_at": now_ts,
         }
         st["neurochem"]["dopamine_sim"] = min(1.0, st["neurochem"]["dopamine_sim"] + 0.08)
         st = _save_state(st, db_path)
@@ -250,12 +377,30 @@ def handle_call_action(
             return {"ok": False, "error": "Blocked by Quiet Mode", "state": st}
         if not prefs.get("aadya_can_initiate", False):
             return {"ok": False, "error": "AADYA proactive calling is OFF", "state": st}
+        if prefs.get("quiet_hours_enabled", True) and _is_in_quiet_hours(
+            hour,
+            int(prefs.get("quiet_hours_start", 22)),
+            int(prefs.get("quiet_hours_end", 7)),
+        ):
+            return {"ok": False, "error": "Blocked by Quiet Hours", "state": st}
+        today = _today_str()
+        if tracker.get("day") != today:
+            tracker["day"] = today
+            tracker["calls_today"] = 0
+        if int(tracker.get("calls_today", 0)) >= int(prefs.get("max_daily_proactive", 1)):
+            return {"ok": False, "error": "Daily proactive call limit reached", "state": st}
+        cooldown = int(prefs.get("rejected_cooldown_sec", 3600))
+        last_rej = float(tracker.get("last_rejected_at", 0.0))
+        if last_rej > 0 and (now_ts - last_rej) < cooldown:
+            return {"ok": False, "error": "Blocked by rejected-call cooldown", "state": st}
+
+        tracker["calls_today"] = int(tracker.get("calls_today", 0)) + 1
         st["active_call"] = {
             "call_id": str(uuid.uuid4())[:8],
             "status": "RINGING",
             "initiator": "AZ-001",
             "reason": reason or "AADYA check-in",
-            "started_at": time.time(),
+            "started_at": now_ts,
         }
         st = _save_state(st, db_path)
         return {"ok": True, "call": st["active_call"], "state": st}
@@ -272,14 +417,34 @@ def handle_call_action(
             st = _save_state(st, db_path)
         return {"ok": True, "call": st["active_call"], "state": st}
 
+    if act in ("reject", "decline"):
+        prev = st["active_call"]
+        _record_call_history(
+            prev.get("call_id", "") or str(uuid.uuid4())[:8],
+            prev.get("initiator", "AZ-001"),
+            "REJECTED",
+            prev.get("reason", reason or "Declined by user"),
+            float(prev.get("started_at", now_ts)),
+            now_ts,
+            db_path=db_path,
+        )
+        st["proactive_tracker"]["last_rejected_at"] = now_ts
+        st["active_call"] = {"call_id": "", "status": "IDLE", "initiator": "", "reason": "", "started_at": 0.0}
+        st = _save_state(st, db_path)
+        return {"ok": True, "call": st["active_call"], "state": st}
+
     if act == "end":
-        st["active_call"] = {
-            "call_id": "",
-            "status": "IDLE",
-            "initiator": "",
-            "reason": "",
-            "started_at": 0.0,
-        }
+        prev = st["active_call"]
+        _record_call_history(
+            prev.get("call_id", ""),
+            prev.get("initiator", "user"),
+            "COMPLETED",
+            prev.get("reason", ""),
+            float(prev.get("started_at", 0.0)),
+            now_ts,
+            db_path=db_path,
+        )
+        st["active_call"] = {"call_id": "", "status": "IDLE", "initiator": "", "reason": "", "started_at": 0.0}
         st = _save_state(st, db_path)
         return {"ok": True, "call": st["active_call"], "state": st}
 

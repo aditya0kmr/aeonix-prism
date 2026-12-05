@@ -6,7 +6,9 @@ from starlette.testclient import TestClient
 
 from aeonix.core.auth import ROLE_LAVENDER_CLIENT, issue_device_token
 from core.aadya_embodiment import (
+    clear_call_history,
     handle_call_action,
+    list_call_history,
     load_embodiment_state,
     update_embodiment_state,
 )
@@ -53,18 +55,32 @@ class TestAadyaEmbodimentAndCalling(unittest.TestCase):
             r_blk = handle_call_action("trigger_proactive", "Update", db_path=db)
             self.assertFalse(r_blk["ok"])
 
-            # Enable proactive calls
-            update_embodiment_state({"calling_prefs": {"aadya_can_initiate": True}}, actor="user", db_path=db)
-            r_ring = handle_call_action("trigger_proactive", "Project check-in", db_path=db)
+            # Enable proactive calls (outside quiet hours, e.g. 14:00)
+            update_embodiment_state({"calling_prefs": {"aadya_can_initiate": True, "max_daily_proactive": 2}}, actor="user", db_path=db)
+
+            # Quiet hours (23:00) must block proactive calls
+            r_qh = handle_call_action("trigger_proactive", "Late check-in", now_hour=23, db_path=db)
+            self.assertFalse(r_qh["ok"])
+            self.assertIn("Quiet Hours", r_qh["error"])
+
+            # Daytime (14:00) succeeds
+            r_ring = handle_call_action("trigger_proactive", "Project check-in", now_hour=14, db_path=db)
             self.assertTrue(r_ring["ok"])
             self.assertEqual(r_ring["call"]["status"], "RINGING")
 
+            # Rejecting call logs history and enforces cooldown
+            r_rej = handle_call_action("reject", "Busy", db_path=db)
+            self.assertTrue(r_rej["ok"])
+            r_cool = handle_call_action("trigger_proactive", "Retry", now_hour=14, db_path=db)
+            self.assertFalse(r_cool["ok"])
+            self.assertIn("cooldown", r_cool["error"].lower())
+
             # Quiet mode overrides proactive calls
             update_embodiment_state({"calling_prefs": {"quiet_mode": True}}, actor="user", db_path=db)
-            r_quiet = handle_call_action("trigger_proactive", "Check-in", db_path=db)
+            r_quiet = handle_call_action("trigger_proactive", "Check-in", now_hour=14, db_path=db)
             self.assertFalse(r_quiet["ok"])
 
-            # User-initiated call lifecycle: start -> mute -> unmute -> end
+            # User-initiated call lifecycle: start -> mute -> unmute -> end -> call history
             r1 = handle_call_action("start", "Talk to AADYA", db_path=db)
             self.assertTrue(r1["ok"])
             self.assertEqual(r1["call"]["status"], "IN_CALL")
@@ -74,6 +90,13 @@ class TestAadyaEmbodimentAndCalling(unittest.TestCase):
             self.assertEqual(r3["call"]["status"], "IN_CALL")
             r4 = handle_call_action("end", db_path=db)
             self.assertEqual(r4["call"]["status"], "IDLE")
+
+            hist = list_call_history(db_path=db)
+            self.assertEqual(len(hist), 2)
+            self.assertEqual(hist[0]["outcome"], "COMPLETED")
+            self.assertEqual(hist[1]["outcome"], "REJECTED")
+            self.assertEqual(clear_call_history(db_path=db), 2)
+            self.assertEqual(len(list_call_history(db_path=db)), 0)
 
     def test_lavender_embodiment_and_call_endpoints(self):
         tok = issue_device_token("lavender_emb_test", ROLE_LAVENDER_CLIENT, ttl_seconds=60)
