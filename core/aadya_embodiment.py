@@ -1196,6 +1196,19 @@ def store_user_memory(
         conn.close()
 
 
+def _trigram_cosine(a: str, b: str) -> float:
+    sa = (a or "").lower()
+    sb = (b or "").lower()
+    if len(sa) < 3 or len(sb) < 3:
+        return 0.0
+    va = {sa[i : i + 3] for i in range(len(sa) - 2)}
+    vb = {sb[i : i + 3] for i in range(len(sb) - 2)}
+    if not va or not vb:
+        return 0.0
+    inter = len(va & vb)
+    return inter / ((len(va) * len(vb)) ** 0.5)
+
+
 def recall_user_memories(
     query: str = "",
     limit: int = 3,
@@ -1215,25 +1228,30 @@ def recall_user_memories(
                     "SELECT m.id, m.category, m.content, m.created_at "
                     "FROM aadya_memories_fts f JOIN aadya_memories m ON m.id = f.rowid "
                     "WHERE aadya_memories_fts MATCH ? ORDER BY rank LIMIT ?",
-                    (fts_query, max(1, min(limit, 10))),
+                    (fts_query, max(1, min(limit * 3, 20))),
                 ).fetchall()
             except sqlite3.OperationalError:
                 rows = []
             if not rows:
-                clauses = " OR ".join("LOWER(content) LIKE ?" for _ in tokens)
-                params = [f"%{t}%" for t in tokens] + [max(1, min(limit, 10))]
-                rows = conn.execute(
-                    f"SELECT id, category, content, created_at FROM aadya_memories WHERE {clauses} ORDER BY id DESC LIMIT ?",
-                    tuple(params),
+                all_rows = conn.execute(
+                    "SELECT id, category, content, created_at FROM aadya_memories ORDER BY id DESC LIMIT 100"
                 ).fetchall()
+                scored = sorted(
+                    ((_trigram_cosine(query, r[2]), r) for r in all_rows),
+                    key=lambda x: x[0],
+                    reverse=True,
+                )
+                rows = [r for sc, r in scored if sc >= 0.12][: max(1, min(limit, 10))]
         if not rows:
             rows = conn.execute(
                 "SELECT id, category, content, created_at FROM aadya_memories ORDER BY id DESC LIMIT ?",
                 (max(1, min(limit, 10)),),
             ).fetchall()
+        elif query.strip():
+            rows = sorted(rows, key=lambda r: _trigram_cosine(query, r[2]), reverse=True)[: max(1, min(limit, 10))]
         return [
             {"id": r[0], "category": r[1], "content": r[2], "created_at": r[3]}
-            for r in rows
+            for r in rows[: max(1, min(limit, 10))]
         ]
     finally:
         conn.close()

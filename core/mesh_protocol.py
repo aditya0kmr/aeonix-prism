@@ -3,15 +3,54 @@ Canonical 14-State MESH Event Protocol (AZ-034) mapped to 11 ANHMS Character Sta
 Enforces monotonic seq cursor, idempotent command_id deduplication, and schema validation.
 """
 
+import base64
 import hashlib
 import json
+import os
 import secrets
 import threading
 import time
 import uuid
 from collections import OrderedDict
 from enum import Enum
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
+
+_ED25519_KEY_PATH = Path.home() / ".aeonix" / "mesh_ed25519.key"
+_ED25519_PRIV = None
+_ED25519_PUB_B64 = ""
+
+
+def _get_ed25519_signer():
+    global _ED25519_PRIV, _ED25519_PUB_B64
+    if _ED25519_PRIV is not None:
+        return _ED25519_PRIV, _ED25519_PUB_B64
+    try:
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        from cryptography.hazmat.primitives import serialization
+
+        _ED25519_KEY_PATH.parent.mkdir(parents=True, exist_ok=True)
+        if _ED25519_KEY_PATH.exists():
+            raw = _ED25519_KEY_PATH.read_bytes()
+            priv = Ed25519PrivateKey.from_private_bytes(raw)
+        else:
+            priv = Ed25519PrivateKey.generate()
+            raw = priv.private_bytes(
+                encoding=serialization.Encoding.Raw,
+                format=serialization.PrivateFormat.Raw,
+                encryption_algorithm=serialization.NoEncryption(),
+            )
+            _ED25519_KEY_PATH.write_bytes(raw)
+            os.chmod(_ED25519_KEY_PATH, 0o600)
+        pub_raw = priv.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        )
+        _ED25519_PRIV = priv
+        _ED25519_PUB_B64 = base64.b64encode(pub_raw).decode("ascii")
+        return _ED25519_PRIV, _ED25519_PUB_B64
+    except Exception:
+        return None, ""
 
 
 class MeshRuntimeState(str, Enum):
@@ -107,7 +146,12 @@ def build_mesh_event(
         "payload": safe_payload,
     }
     canonical = json.dumps(evt, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
-    evt["hash"] = hashlib.sha256(canonical).hexdigest()
+    evt_hash = hashlib.sha256(canonical).hexdigest()
+    evt["hash"] = evt_hash
+    priv, pub_b64 = _get_ed25519_signer()
+    if priv is not None:
+        evt["signature"] = base64.b64encode(priv.sign(evt_hash.encode("ascii"))).decode("ascii")
+        evt["pub_key_b64"] = pub_b64
     return evt
 
 
