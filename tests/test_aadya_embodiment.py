@@ -232,6 +232,42 @@ class TestAadyaEmbodimentAndCalling(unittest.TestCase):
             self.assertEqual(statuses["MESSAGE"], "DISPATCHED")
             self.assertEqual(statuses["CALL"], "BLOCKED")
 
+    def test_routines_and_sha256_backup(self):
+        import time
+        from aeonix.core.aadya_embodiment import (
+            create_aadya_backup,
+            create_routine,
+            delete_routine,
+            evaluate_due_routines,
+            list_aadya_backups,
+            list_routines,
+            toggle_routine,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "rt.db"
+            bdir = Path(tmp) / "backups"
+            r = create_routine("Morning sync", kind="BRIEFING", interval_minutes=1, db_path=db)
+            self.assertTrue(r["ok"])
+            self.assertEqual(len(list_routines(db_path=db)), 1)
+
+            # Evaluate due routine at future timestamp -> enqueues proactive MESSAGE
+            ev = evaluate_due_routines(now_ts=time.time() + 120.0, db_path=db)
+            self.assertEqual(ev["triggered"], 1)
+            self.assertTrue(any("[BRIEFING] Morning sync" in m["message"] for m in list_scheduled_comms(db_path=db)))
+
+            # Toggle & backup
+            self.assertTrue(toggle_routine(r["id"], False, db_path=db)["ok"])
+            bk = create_aadya_backup(db_path=db, backup_dir=bdir)
+            self.assertTrue(bk["ok"])
+            self.assertEqual(len(bk["sha256"]), 64)
+            listed = list_aadya_backups(backup_dir=bdir)
+            self.assertEqual(len(listed), 1)
+            self.assertEqual(listed[0]["sha256"], bk["sha256"])
+
+            self.assertTrue(delete_routine(r["id"], db_path=db)["ok"])
+            self.assertEqual(len(list_routines(db_path=db)), 0)
+
 
 if __name__ == "__main__":
     unittest.main()

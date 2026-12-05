@@ -153,11 +153,12 @@ async def lifespan(app: Starlette):
     discovery_service.start()
 
     async def _scheduled_comms_loop():
-        from aeonix.core.aadya_embodiment import evaluate_due_communications
+        from aeonix.core.aadya_embodiment import evaluate_due_communications, evaluate_due_routines
         from aeonix.core.mesh_protocol import MESH_STORE, MeshRuntimeState
         while True:
             try:
                 await asyncio.sleep(30.0)
+                evaluate_due_routines()
                 res = evaluate_due_communications()
                 for item in res.get("dispatched", []):
                     if item.get("status") == "DISPATCHED":
@@ -2365,6 +2366,10 @@ class CentralAuthMiddleware(BaseHTTPMiddleware):
                     ("POST", "/api/mesh/aadya/personality"),
                     ("GET", "/api/mesh/aadya/schedule"),
                     ("POST", "/api/mesh/aadya/schedule"),
+                    ("GET", "/api/mesh/aadya/routines"),
+                    ("POST", "/api/mesh/aadya/routines"),
+                    ("GET", "/api/mesh/aadya/backups"),
+                    ("POST", "/api/mesh/aadya/backups"),
                     ("GET", "/api/mesh/chronos/timeline"),
                     ("GET", "/api/mesh/spectra/channels"),
                     ("POST", "/api/mesh/spectra/search"),
@@ -2695,6 +2700,58 @@ async def post_aadya_schedule(request):
         delay_sec=int(body.get("delay_sec", 0)),
     )
     return JSONResponse(res, status_code=200 if res.get("ok") else 400)
+
+
+async def get_aadya_routines(request):
+    """Lists AADYA recurring routines & reminders."""
+    auth_role, _ = get_request_identity(request)
+    if auth_role not in (ROLE_POCO_CORE, ROLE_LAVENDER_CLIENT, ROLE_FIRETV_GLASS):
+        return JSONResponse({"error": "Unauthorized"}, status_code=401)
+    from aeonix.core.aadya_embodiment import list_routines
+    items = list_routines()
+    return JSONResponse({"count": len(items), "routines": items})
+
+
+async def post_aadya_routines(request):
+    """Creates, toggles, or deletes an AADYA routine/reminder."""
+    auth_role, _ = get_request_identity(request)
+    if auth_role not in (ROLE_POCO_CORE, ROLE_LAVENDER_CLIENT, ROLE_FIRETV_GLASS):
+        return JSONResponse({"error": "Unauthorized"}, status_code=401)
+    body = await request.json() or {}
+    from aeonix.core.aadya_embodiment import create_routine, delete_routine, toggle_routine
+    action = str(body.get("action") or "create").strip().lower()
+    if action == "toggle":
+        res = toggle_routine(int(body.get("id", 0)), bool(body.get("enabled", True)))
+        return JSONResponse(res, status_code=200 if res.get("ok") else 404)
+    if action == "delete":
+        res = delete_routine(int(body.get("id", 0)))
+        return JSONResponse(res, status_code=200 if res.get("ok") else 404)
+    res = create_routine(
+        title=str(body.get("title", "")),
+        kind=str(body.get("kind", "REMINDER")),
+        interval_minutes=int(body.get("interval_minutes", 60)),
+    )
+    return JSONResponse(res, status_code=200 if res.get("ok") else 400)
+
+
+async def get_aadya_backups(request):
+    """Lists verified POCO AADYA state snapshot backups."""
+    auth_role, _ = get_request_identity(request)
+    if auth_role not in (ROLE_POCO_CORE, ROLE_LAVENDER_CLIENT):
+        return JSONResponse({"error": "Unauthorized"}, status_code=401)
+    from aeonix.core.aadya_embodiment import list_aadya_backups
+    items = list_aadya_backups()
+    return JSONResponse({"count": len(items), "backups": items})
+
+
+async def post_aadya_backups(request):
+    """Creates a verifiable SHA-256 JSON snapshot of AADYA state on POCO."""
+    auth_role, _ = get_request_identity(request)
+    if auth_role not in (ROLE_POCO_CORE, ROLE_LAVENDER_CLIENT):
+        return JSONResponse({"error": "Unauthorized"}, status_code=401)
+    from aeonix.core.aadya_embodiment import create_aadya_backup
+    res = create_aadya_backup()
+    return JSONResponse(res, status_code=200 if res.get("ok") else 500)
 
 
 async def get_mesh_router_health(request):
@@ -3124,6 +3181,10 @@ app = Starlette(
         Route("/api/mesh/aadya/personality", post_aadya_personality, methods=["POST"]),
         Route("/api/mesh/aadya/schedule", get_aadya_schedule, methods=["GET"]),
         Route("/api/mesh/aadya/schedule", post_aadya_schedule, methods=["POST"]),
+        Route("/api/mesh/aadya/routines", get_aadya_routines, methods=["GET"]),
+        Route("/api/mesh/aadya/routines", post_aadya_routines, methods=["POST"]),
+        Route("/api/mesh/aadya/backups", get_aadya_backups, methods=["GET"]),
+        Route("/api/mesh/aadya/backups", post_aadya_backups, methods=["POST"]),
         Route("/api/mesh/chronos/timeline", get_mesh_chronos_timeline, methods=["GET"]),
         Route("/api/mesh/spectra/channels", get_mesh_spectra_channels, methods=["GET"]),
         Route("/api/mesh/spectra/search", post_mesh_spectra_search, methods=["POST"]),

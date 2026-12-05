@@ -13,6 +13,7 @@ Implements:
 from __future__ import annotations
 
 import datetime
+import hashlib
 import json
 import sqlite3
 import time
@@ -21,6 +22,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 DEFAULT_EMBODIMENT_DB = Path.home() / ".aeonix" / "aadya_embodiment.db"
+DEFAULT_BACKUP_DIR = Path.home() / ".aeonix" / "backups"
 
 OUTFIT_CATALOG = [
     "Basalt Tailored Blazer",
@@ -246,6 +248,20 @@ def _ensure_db(db_path: Path = DEFAULT_EMBODIMENT_DB) -> sqlite3.Connection:
             message TEXT NOT NULL,
             due_at REAL NOT NULL,
             status TEXT NOT NULL DEFAULT 'PENDING',
+            created_at REAL NOT NULL
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS aadya_routines (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            title TEXT NOT NULL,
+            kind TEXT NOT NULL DEFAULT 'REMINDER',
+            interval_minutes INTEGER NOT NULL DEFAULT 60,
+            enabled INTEGER NOT NULL DEFAULT 1,
+            last_run_at REAL NOT NULL DEFAULT 0.0,
+            next_run_at REAL NOT NULL,
             created_at REAL NOT NULL
         )
         """
@@ -840,3 +856,189 @@ def evaluate_due_communications(
     finally:
         conn.close()
     return {"processed": len(dispatched), "dispatched": dispatched}
+
+
+def create_routine(
+    title: str,
+    kind: str = "REMINDER",
+    interval_minutes: int = 60,
+    db_path: Path = DEFAULT_EMBODIMENT_DB,
+) -> Dict[str, Any]:
+    clean_title = (title or "").strip()[:160]
+    if not clean_title:
+        return {"ok": False, "error": "Routine title required"}
+    k = (kind or "REMINDER").strip().upper()
+    if k not in ("REMINDER", "BRIEFING", "CHECKIN"):
+        k = "REMINDER"
+    interval = max(1, min(int(interval_minutes or 60), 10080))
+    now = time.time()
+    next_run = now + interval * 60.0
+    conn = _ensure_db(db_path)
+    try:
+        cur = conn.execute(
+            "INSERT INTO aadya_routines (title, kind, interval_minutes, enabled, last_run_at, next_run_at, created_at) "
+            "VALUES (?, ?, ?, 1, 0.0, ?, ?)",
+            (clean_title, k, interval, next_run, now),
+        )
+        conn.commit()
+        return {
+            "ok": True,
+            "id": cur.lastrowid,
+            "title": clean_title,
+            "kind": k,
+            "interval_minutes": interval,
+            "enabled": True,
+            "next_run_at": next_run,
+        }
+    finally:
+        conn.close()
+
+
+def list_routines(limit: int = 25, db_path: Path = DEFAULT_EMBODIMENT_DB) -> List[Dict[str, Any]]:
+    if not db_path.exists():
+        return []
+    conn = _ensure_db(db_path)
+    try:
+        rows = conn.execute(
+            "SELECT id, title, kind, interval_minutes, enabled, last_run_at, next_run_at, created_at "
+            "FROM aadya_routines ORDER BY id DESC LIMIT ?",
+            (max(1, min(limit, 50)),),
+        ).fetchall()
+        return [
+            {
+                "id": r[0],
+                "title": r[1],
+                "kind": r[2],
+                "interval_minutes": r[3],
+                "enabled": bool(r[4]),
+                "last_run_at": r[5],
+                "next_run_at": r[6],
+                "created_at": r[7],
+            }
+            for r in rows
+        ]
+    finally:
+        conn.close()
+
+
+def toggle_routine(
+    routine_id: int,
+    enabled: bool,
+    db_path: Path = DEFAULT_EMBODIMENT_DB,
+) -> Dict[str, Any]:
+    conn = _ensure_db(db_path)
+    try:
+        cur = conn.execute(
+            "UPDATE aadya_routines SET enabled = ? WHERE id = ?",
+            (1 if enabled else 0, int(routine_id)),
+        )
+        conn.commit()
+        return {"ok": cur.rowcount > 0, "id": int(routine_id), "enabled": bool(enabled)}
+    finally:
+        conn.close()
+
+
+def delete_routine(routine_id: int, db_path: Path = DEFAULT_EMBODIMENT_DB) -> Dict[str, Any]:
+    conn = _ensure_db(db_path)
+    try:
+        cur = conn.execute("DELETE FROM aadya_routines WHERE id = ?", (int(routine_id),))
+        conn.commit()
+        return {"ok": cur.rowcount > 0, "id": int(routine_id)}
+    finally:
+        conn.close()
+
+
+def evaluate_due_routines(
+    now_ts: Optional[float] = None,
+    db_path: Path = DEFAULT_EMBODIMENT_DB,
+) -> Dict[str, Any]:
+    """Triggers enabled due routines by enqueueing proactive messages and advancing next_run_at."""
+    if not db_path.exists():
+        return {"triggered": 0, "routines": []}
+    ts = time.time() if now_ts is None else float(now_ts)
+    conn = _ensure_db(db_path)
+    triggered: List[Dict[str, Any]] = []
+    try:
+        rows = conn.execute(
+            "SELECT id, title, kind, interval_minutes FROM aadya_routines "
+            "WHERE enabled = 1 AND next_run_at <= ? ORDER BY id ASC LIMIT 10",
+            (ts,),
+        ).fetchall()
+        for rid, title, kind, interval in rows:
+            next_run = ts + max(1, int(interval)) * 60.0
+            conn.execute(
+                "UPDATE aadya_routines SET last_run_at = ?, next_run_at = ? WHERE id = ?",
+                (ts, next_run, rid),
+            )
+            triggered.append({"id": rid, "title": title, "kind": kind})
+        conn.commit()
+    finally:
+        conn.close()
+
+    for item in triggered:
+        schedule_communication(
+            kind="MESSAGE",
+            message=f"[{item['kind']}] {item['title']}",
+            delay_sec=0,
+            db_path=db_path,
+        )
+    return {"triggered": len(triggered), "routines": triggered}
+
+
+def create_aadya_backup(
+    db_path: Path = DEFAULT_EMBODIMENT_DB,
+    backup_dir: Path = DEFAULT_BACKUP_DIR,
+) -> Dict[str, Any]:
+    """Creates a verifiable JSON state snapshot with SHA-256 digest on POCO."""
+    backup_dir.mkdir(parents=True, exist_ok=True)
+    ts = time.time()
+    stamp = datetime.datetime.fromtimestamp(ts).strftime("%Y%m%d_%H%M%S")
+    payload = {
+        "schema_version": 1,
+        "agent_id": "AZ-001",
+        "created_at": ts,
+        "embodiment": load_embodiment_state(db_path),
+        "personality": get_personality_state(db_path=db_path),
+        "call_history": list_call_history(limit=50, db_path=db_path),
+        "scheduled_comms": list_scheduled_comms(limit=50, db_path=db_path),
+        "routines": list_routines(limit=50, db_path=db_path),
+    }
+    raw = json.dumps(payload, indent=2, sort_keys=True).encode("utf-8")
+    digest = hashlib.sha256(raw).hexdigest()
+    filename = f"aadya_backup_{stamp}_{digest[:8]}.json"
+    out_path = backup_dir / filename
+    out_path.write_bytes(raw)
+
+    # Keep only the 10 most recent snapshots
+    existing = sorted(backup_dir.glob("aadya_backup_*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+    for stale in existing[10:]:
+        stale.unlink(missing_ok=True)
+
+    return {
+        "ok": True,
+        "filename": filename,
+        "size_bytes": len(raw),
+        "sha256": digest,
+        "created_at": ts,
+    }
+
+
+def list_aadya_backups(
+    limit: int = 10,
+    backup_dir: Path = DEFAULT_BACKUP_DIR,
+) -> List[Dict[str, Any]]:
+    if not backup_dir.exists():
+        return []
+    files = sorted(backup_dir.glob("aadya_backup_*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+    items: List[Dict[str, Any]] = []
+    for p in files[: max(1, min(limit, 20))]:
+        raw = p.read_bytes()
+        items.append(
+            {
+                "filename": p.name,
+                "size_bytes": len(raw),
+                "sha256": hashlib.sha256(raw).hexdigest(),
+                "created_at": p.stat().st_mtime,
+            }
+        )
+    return items
