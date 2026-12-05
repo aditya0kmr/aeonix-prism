@@ -2326,6 +2326,7 @@ class CentralAuthMiddleware(BaseHTTPMiddleware):
                     ("GET", "/api/mesh/forge/status"),
                     ("GET", "/api/mesh/sentinel/chamber"),
                     ("GET", "/api/mesh/navigator/missions"),
+                    ("GET", "/api/mesh/missions"),
                     ("GET", "/api/mesh/chronos/timeline"),
                     ("GET", "/api/mesh/spectra/channels"),
                     ("POST", "/api/mesh/spectra/search"),
@@ -2520,6 +2521,16 @@ async def post_mesh_command(request):
         return JSONResponse({"success": True, "event": evt_done, "transitions": [evt_q["seq"], evt_run["seq"], evt_ver["seq"], evt_done["seq"]]})
 
     return JSONResponse({"success": True, "event": evt_q})
+
+
+async def get_mesh_missions(request):
+    """Read-only AADYA Crown-0 mission queue for Lavender Missions UI."""
+    auth_role, _ = get_request_identity(request)
+    if auth_role not in (ROLE_POCO_CORE, ROLE_LAVENDER_CLIENT, ROLE_FIRETV_GLASS):
+        return JSONResponse({"error": "Unauthorized"}, status_code=401)
+    from aeonix.core.aadya_crown_ops import list_missions
+    items = list_missions(limit=25)
+    return JSONResponse({"count": len(items), "missions": items})
 
 
 async def get_mesh_router_health(request):
@@ -2939,6 +2950,7 @@ app = Starlette(
         Route("/api/mesh/forge/status", get_mesh_forge_status, methods=["GET"]),
         Route("/api/mesh/sentinel/chamber", get_mesh_sentinel_chamber, methods=["GET"]),
         Route("/api/mesh/navigator/missions", get_mesh_navigator_missions, methods=["GET"]),
+        Route("/api/mesh/missions", get_mesh_missions, methods=["GET"]),
         Route("/api/mesh/chronos/timeline", get_mesh_chronos_timeline, methods=["GET"]),
         Route("/api/mesh/spectra/channels", get_mesh_spectra_channels, methods=["GET"]),
         Route("/api/mesh/spectra/search", post_mesh_spectra_search, methods=["POST"]),
