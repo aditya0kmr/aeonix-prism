@@ -354,6 +354,54 @@ def handle_crown_command(
             "data": {"ram": ram, "forge": forge, "missions": missions},
         }
 
+    # Ultra-fast Needle 3 natural-language tool routing (<80 MB peak RAM)
+    try:
+        try:
+            from core.needle_router import route_tool_with_needle3
+        except ImportError:
+            from aeonix.core.needle_router import route_tool_with_needle3
+        call = route_tool_with_needle3(text)
+        if call:
+            cname = call["name"]
+            cargs = call["arguments"]
+            if cname == "check_github_status":
+                gh_status = get_github_live_status()
+                prism = gh_status["aeonix_prism"]
+                lavender = gh_status["client_lavender"]
+                return {
+                    "action": text,
+                    "reply": f"Repos — POCO: {prism['branch']} (dirty={prism['dirty']}), Lavender: {lavender['branch']} (dirty={lavender['dirty']})",
+                    "route_used": "cactus_needle3",
+                    "soft_guardrail": guard["decision"],
+                    "redacted": False,
+                    "data": {**gh_status, "needle3": call},
+                }
+            if cname == "delegate_agent":
+                aid = str(cargs.get("agent_id", "AZ-001")).upper()
+                task = str(cargs.get("task", text)).strip() or text
+                created = create_mission(title=task, target_agent=aid, db_path=missions_db)
+                return {
+                    "action": text,
+                    "reply": f"Delegated to {aid}: {task} (mission #{created['id']})",
+                    "route_used": "cactus_needle3",
+                    "soft_guardrail": guard["decision"],
+                    "redacted": False,
+                    "data": {**created, "needle3": call},
+                }
+            if cname == "switch_habitat":
+                aid = str(cargs.get("agent_id", "AZ-001")).upper()
+                panel = get_agent_panel_data(aid, db_path=missions_db) or {"agent_id": aid}
+                return {
+                    "action": text,
+                    "reply": f"Prepared {aid} habitat ({panel.get('name', aid)})",
+                    "route_used": "cactus_needle3",
+                    "soft_guardrail": guard["decision"],
+                    "redacted": False,
+                    "data": {**panel, "needle3": call},
+                }
+    except Exception:
+        pass
+
     return None
 
 
