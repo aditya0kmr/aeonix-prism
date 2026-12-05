@@ -151,7 +151,36 @@ async def lifespan(app: Starlette):
     except Exception as re:
         print(f"[MISSION RECONCILER ERROR]: {re}")
     discovery_service.start()
+
+    async def _scheduled_comms_loop():
+        from aeonix.core.aadya_embodiment import evaluate_due_communications
+        from aeonix.core.mesh_protocol import MESH_STORE, MeshRuntimeState
+        while True:
+            try:
+                await asyncio.sleep(30.0)
+                res = evaluate_due_communications()
+                for item in res.get("dispatched", []):
+                    if item.get("status") == "DISPATCHED":
+                        st = MeshRuntimeState.RUNNING if item.get("kind") == "CALL" else MeshRuntimeState.AVAILABLE
+                        evt = MESH_STORE.record_command(
+                            "",
+                            st,
+                            "AZ-001",
+                            {"proactive_kind": item.get("kind"), "reply": item.get("message", "")},
+                        )
+                        await broadcast_message(evt)
+            except asyncio.CancelledError:
+                break
+            except Exception:
+                pass
+
+    comms_task = asyncio.create_task(_scheduled_comms_loop())
     yield
+    comms_task.cancel()
+    try:
+        await comms_task
+    except asyncio.CancelledError:
+        pass
     discovery_service.stop()
     log_audit_event("SYSTEM", "daemon_stop", "aeonix_core", "ok", {})
 
