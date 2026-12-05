@@ -2332,6 +2332,8 @@ class CentralAuthMiddleware(BaseHTTPMiddleware):
                     ("POST", "/api/mesh/aadya/call"),
                     ("GET", "/api/mesh/aadya/calls/history"),
                     ("DELETE", "/api/mesh/aadya/calls/history"),
+                    ("GET", "/api/mesh/aadya/personality"),
+                    ("POST", "/api/mesh/aadya/personality"),
                     ("GET", "/api/mesh/chronos/timeline"),
                     ("GET", "/api/mesh/spectra/channels"),
                     ("POST", "/api/mesh/spectra/search"),
@@ -2600,6 +2602,40 @@ async def delete_aadya_call_history(request):
     from aeonix.core.aadya_embodiment import clear_call_history
     deleted = clear_call_history()
     return JSONResponse({"ok": True, "deleted": deleted})
+
+
+async def get_aadya_personality(request):
+    """Returns AZ-001 personality traits and evolution provenance history."""
+    auth_role, _ = get_request_identity(request)
+    if auth_role not in (ROLE_POCO_CORE, ROLE_LAVENDER_CLIENT, ROLE_FIRETV_GLASS):
+        return JSONResponse({"error": "Unauthorized"}, status_code=401)
+    from aeonix.core.aadya_embodiment import get_personality_state
+    return JSONResponse(get_personality_state())
+
+
+async def post_aadya_personality(request):
+    """Evolves, rolls back, or resets AZ-001 personality traits with provenance."""
+    auth_role, _ = get_request_identity(request)
+    if auth_role not in (ROLE_POCO_CORE, ROLE_LAVENDER_CLIENT, ROLE_FIRETV_GLASS):
+        return JSONResponse({"error": "Unauthorized"}, status_code=401)
+    body = await request.json() or {}
+    from aeonix.core.aadya_embodiment import (
+        evolve_personality_trait,
+        reset_personality_traits,
+        rollback_personality_trait,
+    )
+    if body.get("reset"):
+        return JSONResponse(reset_personality_traits())
+    if "rollback_id" in body:
+        res = rollback_personality_trait(int(body["rollback_id"]))
+        return JSONResponse(res, status_code=200 if res.get("ok") else 404)
+    res = evolve_personality_trait(
+        trait=str(body.get("trait", "")),
+        delta=float(body.get("delta", 0.0)),
+        reason=str(body.get("reason", "")),
+        source=str(body.get("source", "user")),
+    )
+    return JSONResponse(res, status_code=200 if res.get("ok") else 400)
 
 
 async def get_mesh_router_health(request):
@@ -3025,6 +3061,8 @@ app = Starlette(
         Route("/api/mesh/aadya/call", post_aadya_call, methods=["POST"]),
         Route("/api/mesh/aadya/calls/history", get_aadya_call_history, methods=["GET"]),
         Route("/api/mesh/aadya/calls/history", delete_aadya_call_history, methods=["DELETE"]),
+        Route("/api/mesh/aadya/personality", get_aadya_personality, methods=["GET"]),
+        Route("/api/mesh/aadya/personality", post_aadya_personality, methods=["POST"]),
         Route("/api/mesh/chronos/timeline", get_mesh_chronos_timeline, methods=["GET"]),
         Route("/api/mesh/spectra/channels", get_mesh_spectra_channels, methods=["GET"]),
         Route("/api/mesh/spectra/search", post_mesh_spectra_search, methods=["POST"]),

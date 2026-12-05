@@ -6,10 +6,15 @@ from starlette.testclient import TestClient
 
 from aeonix.core.auth import ROLE_LAVENDER_CLIENT, issue_device_token
 from core.aadya_embodiment import (
+    apply_neuro_decay,
     clear_call_history,
+    evolve_personality_trait,
+    get_personality_state,
     handle_call_action,
     list_call_history,
     load_embodiment_state,
+    reset_personality_traits,
+    rollback_personality_trait,
     update_embodiment_state,
 )
 from core.server import app
@@ -121,6 +126,48 @@ class TestAadyaEmbodimentAndCalling(unittest.TestCase):
             c2 = client.post("/api/mesh/aadya/call", headers=h, json={"action": "end"})
             self.assertEqual(c2.status_code, 200)
             self.assertEqual(c2.json()["call"]["status"], "IDLE")
+
+            gp = client.get("/api/mesh/aadya/personality", headers=h)
+            self.assertEqual(gp.status_code, 200)
+            self.assertIn("curiosity", gp.json()["traits"])
+
+            pp = client.post(
+                "/api/mesh/aadya/personality",
+                headers=h,
+                json={"trait": "curiosity", "delta": 2.0, "reason": "Asked deep architecture questions"},
+            )
+            self.assertEqual(pp.status_code, 200)
+            self.assertTrue(pp.json()["ok"])
+
+    def test_19_var_neurochemistry_decay_and_personality_evolution(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "p1.db"
+            st = load_embodiment_state(db)
+            self.assertEqual(len(st["neurochem_100"]), 19)
+
+            # Raise dopamine via call start, then verify decay moves it back toward baseline (58.0)
+            r = handle_call_action("start", "Decay test", db_path=db)
+            elevated = r["state"]["neurochem_100"]["dopamine_sim"]
+            self.assertGreater(elevated, 58.0)
+            decayed = apply_neuro_decay(dt_sec=1800.0, db_path=db)["neurochem_100"]["dopamine_sim"]
+            self.assertLess(decayed, elevated)
+            self.assertGreater(decayed, 58.0)
+
+            # Personality evolution requires reason and clamps delta to +/-5
+            bad = evolve_personality_trait("curiosity", 3.0, "", db_path=db)
+            self.assertFalse(bad["ok"])
+
+            ev = evolve_personality_trait("curiosity", 25.0, "User praised technical depth", db_path=db)
+            self.assertTrue(ev["ok"])
+            self.assertEqual(ev["new_val"], min(100.0, ev["old_val"] + 5.0))
+
+            rb = rollback_personality_trait(ev["history_id"], db_path=db)
+            self.assertTrue(rb["ok"])
+            self.assertEqual(get_personality_state(db_path=db)["traits"]["curiosity"], ev["old_val"])
+
+            rst = reset_personality_traits(db_path=db)
+            self.assertTrue(rst["ok"])
+            self.assertEqual(rst["traits"]["curiosity"], 78.0)
 
 
 if __name__ == "__main__":

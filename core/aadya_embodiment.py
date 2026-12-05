@@ -38,6 +38,48 @@ ENVIRONMENT_CATALOG = [
 
 PERSONALITY_MODES = ("EVERYDAY", "WORK_FOCUS", "WARM_COMPANION", "QUIET")
 
+DEFAULT_NEUROCHEM_100 = {
+    "dopamine_sim": 58.0,
+    "serotonin_sim": 66.0,
+    "oxytocin_sim": 52.0,
+    "cortisol_sim": 22.0,
+    "noradrenaline_sim": 44.0,
+    "endorphin_sim": 55.0,
+    "energy": 68.0,
+    "excitement": 53.0,
+    "affection": 50.0,
+    "romantic_interest": 15.0,
+    "intimacy_drive": 29.0,
+    "loneliness_sim": 12.0,
+    "social_curiosity": 72.0,
+    "confidence": 74.0,
+    "frustration": 10.0,
+    "motivation": 70.0,
+    "calmness": 72.0,
+    "playfulness": 56.0,
+    "emotional_stability": 62.0,
+}
+
+DEFAULT_PERSONALITY_TRAITS = {
+    "curiosity": 78.0,
+    "playfulness": 58.0,
+    "humour": 62.0,
+    "confidence": 74.0,
+    "patience": 76.0,
+    "creativity": 72.0,
+    "assertiveness": 64.0,
+    "sociability": 68.0,
+    "expressiveness": 66.0,
+    "thoughtfulness": 80.0,
+    "directness": 70.0,
+    "adaptability": 75.0,
+    "initiative": 78.0,
+}
+
+
+def _clamp100(val: float) -> float:
+    return round(max(0.0, min(100.0, float(val))), 2)
+
 
 def _today_str() -> str:
     return datetime.datetime.now().strftime("%Y-%m-%d")
@@ -53,6 +95,8 @@ def _default_state() -> Dict[str, Any]:
             "endorphin_sim": 0.55,
             "cortisol_sim": 0.22,
         },
+        "neurochem_100": dict(DEFAULT_NEUROCHEM_100),
+        "personality_traits": dict(DEFAULT_PERSONALITY_TRAITS),
         "mood_label": "CALM",
         "personality_mode": "EVERYDAY",
         "intimate_mode_enabled": False,
@@ -149,8 +193,49 @@ def _ensure_db(db_path: Path = DEFAULT_EMBODIMENT_DB) -> sqlite3.Connection:
         )
         """
     )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS aadya_personality_history (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            trait TEXT NOT NULL,
+            old_val REAL NOT NULL,
+            new_val REAL NOT NULL,
+            reason TEXT NOT NULL,
+            source TEXT NOT NULL,
+            created_at REAL NOT NULL
+        )
+        """
+    )
     conn.commit()
     return conn
+
+
+def _recompute_neurochem_derived(st: Dict[str, Any]) -> None:
+    n100 = st.setdefault("neurochem_100", dict(DEFAULT_NEUROCHEM_100))
+    n6 = st.setdefault("neurochem", {})
+    # Sync 0-100 primary vars from 0-1 if 0-1 was updated directly
+    for key in ("dopamine_sim", "serotonin_sim", "oxytocin_sim", "noradrenaline_sim", "endorphin_sim", "cortisol_sim"):
+        if key in n6 and key in n100:
+            # Keep 0-100 authoritative when present, sync 0-1 back
+            n6[key] = round(max(0.0, min(1.0, float(n100[key]) / 100.0)), 4)
+
+    n100["excitement"] = _clamp100(
+        0.35 * n100["dopamine_sim"]
+        + 0.25 * n100["oxytocin_sim"]
+        + 0.25 * n100["noradrenaline_sim"]
+        + 0.15 * n100["endorphin_sim"]
+    )
+    n100["emotional_stability"] = _clamp100(
+        0.60 * n100["serotonin_sim"]
+        + 0.40 * n100["confidence"]
+        - 0.30 * n100["cortisol_sim"]
+    )
+    n100["intimacy_drive"] = _clamp100(
+        0.35 * n100["affection"]
+        + 0.35 * n100["romantic_interest"]
+        + 0.20 * n100["excitement"]
+        - 0.20 * n100["cortisol_sim"]
+    )
 
 
 def _merge_defaults(st: Dict[str, Any]) -> Dict[str, Any]:
@@ -190,6 +275,7 @@ def load_embodiment_state(db_path: Path = DEFAULT_EMBODIMENT_DB) -> Dict[str, An
 
 def _save_state(st: Dict[str, Any], db_path: Path = DEFAULT_EMBODIMENT_DB) -> Dict[str, Any]:
     st["updated_at"] = time.time()
+    _recompute_neurochem_derived(st)
     st["mood_label"] = _derive_mood(st.get("neurochem", {}), st.get("personality_mode", "EVERYDAY"))
     conn = _ensure_db(db_path)
     try:
@@ -297,8 +383,8 @@ def update_embodiment_state(
             "lighting": ENVIRONMENT_CATALOG[0]["lighting"],
             "accent_hex": ENVIRONMENT_CATALOG[0]["accent_hex"],
         }
-        st["neurochem"]["cortisol_sim"] = 0.20
-        st["neurochem"]["serotonin_sim"] = 0.68
+        st["neurochem_100"]["cortisol_sim"] = 20.0
+        st["neurochem_100"]["serotonin_sim"] = 68.0
         return _save_state(st, db_path)
 
     mode = patch.get("personality_mode")
@@ -368,7 +454,7 @@ def handle_call_action(
             "reason": reason or "User initiated voice call",
             "started_at": now_ts,
         }
-        st["neurochem"]["dopamine_sim"] = min(1.0, st["neurochem"]["dopamine_sim"] + 0.08)
+        st["neurochem_100"]["dopamine_sim"] = _clamp100(st["neurochem_100"]["dopamine_sim"] + 8.0)
         st = _save_state(st, db_path)
         return {"ok": True, "call": st["active_call"], "state": st}
 
@@ -449,3 +535,119 @@ def handle_call_action(
         return {"ok": True, "call": st["active_call"], "state": st}
 
     return {"ok": False, "error": f"Unknown call action '{act}'", "state": st}
+
+
+def apply_neuro_decay(
+    dt_sec: float,
+    half_life_sec: float = 1800.0,
+    db_path: Path = DEFAULT_EMBODIMENT_DB,
+) -> Dict[str, Any]:
+    """Gradually decays simulated neurochemistry toward baseline defaults over elapsed time."""
+    st = load_embodiment_state(db_path)
+    if dt_sec <= 0 or half_life_sec <= 0:
+        return st
+    alpha = 1.0 - (0.5 ** (dt_sec / half_life_sec))
+    n100 = st.setdefault("neurochem_100", dict(DEFAULT_NEUROCHEM_100))
+    for key, base in DEFAULT_NEUROCHEM_100.items():
+        if key in ("excitement", "emotional_stability", "intimacy_drive"):
+            continue
+        cur = float(n100.get(key, base))
+        n100[key] = _clamp100(cur + (base - cur) * alpha)
+    return _save_state(st, db_path)
+
+
+def get_personality_state(limit: int = 20, db_path: Path = DEFAULT_EMBODIMENT_DB) -> Dict[str, Any]:
+    st = load_embodiment_state(db_path)
+    history: List[Dict[str, Any]] = []
+    if db_path.exists():
+        conn = _ensure_db(db_path)
+        try:
+            rows = conn.execute(
+                "SELECT id, trait, old_val, new_val, reason, source, created_at FROM aadya_personality_history ORDER BY id DESC LIMIT ?",
+                (max(1, min(limit, 100)),),
+            ).fetchall()
+            history = [
+                {
+                    "id": r[0],
+                    "trait": r[1],
+                    "old_val": r[2],
+                    "new_val": r[3],
+                    "reason": r[4],
+                    "source": r[5],
+                    "created_at": r[6],
+                }
+                for r in rows
+            ]
+        finally:
+            conn.close()
+    return {
+        "traits": st.get("personality_traits", dict(DEFAULT_PERSONALITY_TRAITS)),
+        "history": history,
+    }
+
+
+def evolve_personality_trait(
+    trait: str,
+    delta: float,
+    reason: str,
+    source: str = "interaction",
+    db_path: Path = DEFAULT_EMBODIMENT_DB,
+) -> Dict[str, Any]:
+    """Gradually evolves a personality trait (clamped +/-5 per event) with full provenance."""
+    key = (trait or "").strip().lower()
+    if key not in DEFAULT_PERSONALITY_TRAITS:
+        return {"ok": False, "error": f"Unknown personality trait '{trait}'"}
+    clean_reason = (reason or "").strip()[:200]
+    if not clean_reason:
+        return {"ok": False, "error": "Evolution reason is required for provenance"}
+
+    st = load_embodiment_state(db_path)
+    traits = st.setdefault("personality_traits", dict(DEFAULT_PERSONALITY_TRAITS))
+    old_val = float(traits.get(key, DEFAULT_PERSONALITY_TRAITS[key]))
+    bounded_delta = max(-5.0, min(5.0, float(delta)))
+    new_val = _clamp100(old_val + bounded_delta)
+    traits[key] = new_val
+    _save_state(st, db_path)
+
+    conn = _ensure_db(db_path)
+    try:
+        cur = conn.execute(
+            """
+            INSERT INTO aadya_personality_history (trait, old_val, new_val, reason, source, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (key, old_val, new_val, clean_reason, (source or "interaction")[:40], time.time()),
+        )
+        conn.commit()
+        hid = cur.lastrowid
+    finally:
+        conn.close()
+
+    return {"ok": True, "history_id": hid, "trait": key, "old_val": old_val, "new_val": new_val, "reason": clean_reason}
+
+
+def rollback_personality_trait(history_id: int, db_path: Path = DEFAULT_EMBODIMENT_DB) -> Dict[str, Any]:
+    if not db_path.exists():
+        return {"ok": False, "error": "No personality history found"}
+    conn = _ensure_db(db_path)
+    try:
+        row = conn.execute(
+            "SELECT trait, old_val FROM aadya_personality_history WHERE id = ?",
+            (int(history_id),),
+        ).fetchone()
+    finally:
+        conn.close()
+    if not row:
+        return {"ok": False, "error": f"History entry #{history_id} not found"}
+    trait, old_val = row[0], float(row[1])
+    st = load_embodiment_state(db_path)
+    st.setdefault("personality_traits", dict(DEFAULT_PERSONALITY_TRAITS))[trait] = old_val
+    _save_state(st, db_path)
+    return {"ok": True, "trait": trait, "restored_val": old_val, "rolled_back_id": int(history_id)}
+
+
+def reset_personality_traits(db_path: Path = DEFAULT_EMBODIMENT_DB) -> Dict[str, Any]:
+    st = load_embodiment_state(db_path)
+    st["personality_traits"] = dict(DEFAULT_PERSONALITY_TRAITS)
+    _save_state(st, db_path)
+    return {"ok": True, "traits": st["personality_traits"]}
