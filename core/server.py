@@ -2966,6 +2966,13 @@ async def websocket_mesh_endpoint(websocket: WebSocket):
     try:
         from aeonix.core.mesh_protocol import MESH_STORE
         await websocket.send_text(json.dumps(MESH_STORE.current_state()))
+        try:
+            after_seq = int(websocket.query_params.get("after_seq") or 0)
+        except ValueError:
+            after_seq = 0
+        if after_seq > 0:
+            for missed in MESH_STORE.since_seq(after_seq):
+                await websocket.send_text(json.dumps(missed))
         while True:
             raw = await websocket.receive_text()
             msg = json.loads(raw)

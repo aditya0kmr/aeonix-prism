@@ -167,7 +167,7 @@ def get_sentinel_chamber(db_path: Optional[str] = None) -> Dict[str, Any]:
             db_path=db_path,
         )
         pending = query_db(
-            "SELECT id, action_type, target, risk_level FROM sentinel_requests WHERE status='PENDING' ORDER BY created_at DESC LIMIT 10;",
+            "SELECT id, action_type, target, risk_level FROM sentinel_requests WHERE UPPER(status)='PENDING' ORDER BY created_at DESC LIMIT 10;",
             db_path=db_path,
         )
         return {
