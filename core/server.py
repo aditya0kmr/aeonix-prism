@@ -2474,7 +2474,11 @@ async def post_mesh_command(request):
         await broadcast_message(evt_run)
 
         result_payload: Dict[str, Any] = {"action": action, "reply": f"Executed {action}", "route_used": "fast_path", "redacted": False}
-        if "forge" in lowered or "git" in lowered:
+        from aeonix.core.aadya_crown_ops import handle_crown_command
+        crown_res = handle_crown_command(action, risk_tier=risk_tier)
+        if crown_res is not None:
+            result_payload = crown_res
+        elif "forge" in lowered or "git" in lowered:
             fg = get_forge_status()
             result_payload["reply"] = f"FORGE {fg.get('branch', 'UNKNOWN')} (dirty={fg.get('dirty_files', 'UNKNOWN')})"
             result_payload["data"] = fg
@@ -2504,15 +2508,10 @@ async def post_mesh_command(request):
                 result_payload["route_used"] = "spectra_fast_path"
                 result_payload["reply"] = f"No channel matched '{ch_query}'"
         else:
-            from aeonix.core.aadya_crown_ops import handle_crown_command
-            crown_res = handle_crown_command(action, risk_tier=risk_tier)
-            if crown_res is not None:
-                result_payload = crown_res
-            else:
-                routed = await resilient_route_async(action, privacy_scope=privacy_scope)
-                result_payload["reply"] = routed.get("reply", "")
-                result_payload["route_used"] = routed.get("route_used", "local_deterministic_fallback")
-                result_payload["redacted"] = routed.get("redacted", False)
+            routed = await resilient_route_async(action, privacy_scope=privacy_scope)
+            result_payload["reply"] = routed.get("reply", "")
+            result_payload["route_used"] = routed.get("route_used", "local_deterministic_fallback")
+            result_payload["redacted"] = routed.get("redacted", False)
 
         evt_ver = MESH_STORE.record_command("", MeshRuntimeState.VERIFYING, agent_id, {"action": action})
         await broadcast_message(evt_ver)
