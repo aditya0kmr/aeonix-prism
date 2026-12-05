@@ -8,6 +8,7 @@ FINANCE-LOCK and POCO-only R4/R5 Argon2id SENTINEL gates.
 
 from __future__ import annotations
 
+import json
 import os
 import sqlite3
 import subprocess
@@ -294,15 +295,21 @@ def handle_crown_command(
         }
 
     if "github" in lowered or "repos" in lowered:
-        prism = _repo_summary(Path.home() / "aeonix-prism")
-        lavender = _repo_summary(Path.home() / "client-lavender")
+        gh_status = get_github_live_status()
+        prism = gh_status["aeonix_prism"]
+        lavender = gh_status["client_lavender"]
+        gh_cnt = len(gh_status.get("github_repos", []))
         return {
             "action": text,
-            "reply": f"Repos — POCO: {prism['branch']} (dirty={prism['dirty']}), Lavender: {lavender['branch']} (dirty={lavender['dirty']})",
+            "reply": (
+                f"Repos — POCO: {prism['branch']} (dirty={prism['dirty']}), "
+                f"Lavender: {lavender['branch']} (dirty={lavender['dirty']}), "
+                f"GitHub synced: {gh_cnt} repos"
+            ),
             "route_used": "aadya_crown_repos",
             "soft_guardrail": guard["decision"],
             "redacted": False,
-            "data": {"aeonix_prism": prism, "client_lavender": lavender},
+            "data": gh_status,
         }
 
     if lowered in ("reset everyday", "reset to everyday", "everyday mode"):
@@ -348,3 +355,72 @@ def handle_crown_command(
         }
 
     return None
+
+
+def get_github_live_status() -> Dict[str, Any]:
+    """Return local git repo status plus live GitHub CLI repository summary (with offline fallback)."""
+    prism = _repo_summary(Path.home() / "aeonix-prism")
+    lavender = _repo_summary(Path.home() / "client-lavender")
+    github_repos: List[Dict[str, Any]] = []
+    gh_auth = False
+    try:
+        proc = subprocess.run(
+            ["gh", "repo", "list", "aditya0kmr", "--limit", "6", "--json", "name,pushedAt,isPrivate,url"],
+            capture_output=True,
+            text=True,
+            timeout=2.5,
+            check=False,
+        )
+        if proc.returncode == 0 and proc.stdout.strip().startswith("["):
+            github_repos = json.loads(proc.stdout)
+            gh_auth = True
+    except Exception:
+        pass
+    return {
+        "aeonix_prism": prism,
+        "client_lavender": lavender,
+        "gh_authenticated": gh_auth,
+        "github_repos": github_repos,
+    }
+
+
+def get_agent_panel_data(agent_id: str, db_path: Path = DEFAULT_MISSIONS_DB) -> Optional[Dict[str, Any]]:
+    """Return live specialist panel telemetry for any AZ-001..AZ-111 agent."""
+    agent = get_agent(agent_id)
+    if not agent:
+        return None
+    aid = agent["agent_id"]
+    mission_count = 0
+    active_count = 0
+    last_mission = "IDLE"
+    conn = _ensure_missions_db(db_path)
+    try:
+        row = conn.execute(
+            "SELECT COUNT(*), SUM(CASE WHEN status IN ('QUEUED','RUNNING') THEN 1 ELSE 0 END) "
+            "FROM crown_missions WHERE target_agent = ?",
+            (aid,),
+        ).fetchone()
+        if row:
+            mission_count = int(row[0] or 0)
+            active_count = int(row[1] or 0)
+        last_row = conn.execute(
+            "SELECT title, status FROM crown_missions WHERE target_agent = ? ORDER BY id DESC LIMIT 1",
+            (aid,),
+        ).fetchone()
+        if last_row:
+            last_mission = f"{last_row[0]} ({last_row[1]})"
+    finally:
+        conn.close()
+
+    repo = "aditya0kmr/client-lavender" if agent["surface"] == "lavender" else "aditya0kmr/aeonix-prism"
+    return {
+        "agent_id": aid,
+        "name": agent["name"],
+        "role": agent["role"],
+        "surface": agent["surface"],
+        "risk_tier": agent["risk_tier"],
+        "status": "ACTIVE" if active_count > 0 else "READY",
+        "mission_count": mission_count,
+        "last_mission": last_mission,
+        "github_repo": repo,
+    }

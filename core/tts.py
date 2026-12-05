@@ -247,3 +247,46 @@ def synthesize_speech(
     except Exception as e:
         metrics["total_latency_ms"] = round((time.perf_counter() - t0_overall) * 1000, 2)
         return False, str(e), b"", metrics
+
+
+def synthesize_speech_smart(
+    text: str,
+    profile_name: str = "prism_primary",
+) -> Tuple[bool, str, bytes, Dict[str, Any]]:
+    """
+    Two-tier TTS:
+    1. If AEONIX_ENABLE_CLOUD_FALLBACK=1 and SARVAM_API_KEY is set, try Sarvam Bulbul
+       (native Hindi/Hinglish/English code-switching) with a 3s timeout.
+    2. Otherwise (or on failure), fall back seamlessly to local piper_sherpa_onnx.
+    """
+    sarvam_key = os.environ.get("SARVAM_API_KEY", "").strip()
+    cloud_enabled = os.environ.get("AEONIX_ENABLE_CLOUD_FALLBACK", "0") == "1"
+    if cloud_enabled and sarvam_key and (text or "").strip():
+        try:
+            import base64
+            import httpx
+
+            payload = {
+                "inputs": [text[:500]],
+                "target_language_code": "hi-IN",
+                "speaker": os.environ.get("SARVAM_SPEAKER", "anushka"),
+                "model": os.environ.get("SARVAM_TTS_MODEL", "bulbul:v2"),
+                "enable_preprocessing": True,
+            }
+            resp = httpx.post(
+                "https://api.sarvam.ai/text-to-speech",
+                headers={"api-subscription-key": sarvam_key, "Content-Type": "application/json"},
+                json=payload,
+                timeout=3.0,
+            )
+            if resp.status_code == 200:
+                audios = resp.json().get("audios") or []
+                if audios:
+                    wav_bytes = base64.b64decode(audios[0])
+                    return True, "", wav_bytes, {"tts_engine": "sarvam_bulbul"}
+        except Exception:
+            pass
+
+    ok, err, wav_bytes, metrics = synthesize_speech(text, profile_name=profile_name)
+    metrics["tts_engine"] = "piper_sherpa_onnx" if (ok and wav_bytes) else "UNAVAILABLE"
+    return ok, err, wav_bytes, metrics

@@ -1979,6 +1979,32 @@ async def get_repos_status(request):
     except Exception as e:
         return JSONResponse({"error": str(e)}, status_code=500)
 
+
+async def get_github_status(request):
+    try:
+        try:
+            from core.aadya_crown_ops import get_github_live_status
+        except ImportError:
+            from aeonix.core.aadya_crown_ops import get_github_live_status
+        return JSONResponse({"success": True, **get_github_live_status()})
+    except Exception as e:
+        return JSONResponse({"error": str(e)}, status_code=500)
+
+
+async def get_mesh_agent_panel(request):
+    try:
+        agent_id = request.path_params.get("agent_id", "")
+        try:
+            from core.aadya_crown_ops import get_agent_panel_data
+        except ImportError:
+            from aeonix.core.aadya_crown_ops import get_agent_panel_data
+        panel = get_agent_panel_data(agent_id)
+        if not panel:
+            return JSONResponse({"error": f"Unknown agent: {agent_id}"}, status_code=404)
+        return JSONResponse(panel)
+    except Exception as e:
+        return JSONResponse({"error": str(e)}, status_code=500)
+
 async def post_agents_dispatch(request):
     try:
         body = await request.json()
@@ -2919,7 +2945,7 @@ async def post_mesh_voice_ptt(request):
     from aeonix.core.habitats import get_forge_status, get_analyst_evidence, search_archivist_memories
     from aeonix.core.router import resilient_route_async
     from aeonix.core.stt import transcribe_pcm
-    from aeonix.core.tts import synthesize_speech
+    from aeonix.core.tts import synthesize_speech_smart
 
     evt_q = MESH_STORE.record_command(command_id, MeshRuntimeState.QUEUED, agent_id, {"action": "voice_ptt"})
     await broadcast_message(evt_q)
@@ -2933,7 +2959,37 @@ async def post_mesh_voice_ptt(request):
         transcript = ""
         try:
             loop = asyncio.get_running_loop()
-            transcript = (await loop.run_in_executor(None, lambda: transcribe_pcm(raw_audio))).strip()
+            groq_key = os.environ.get("GROQ_API_KEY", "").strip()
+            cloud_enabled = os.environ.get("AEONIX_ENABLE_CLOUD_FALLBACK", "0") == "1"
+            if cloud_enabled and groq_key and raw_audio:
+                def _groq_stt() -> str:
+                    import io as _io
+                    import wave as _wave
+                    import httpx as _httpx
+                    buf = _io.BytesIO()
+                    with _wave.open(buf, "wb") as wf:
+                        wf.setnchannels(1)
+                        wf.setsampwidth(2)
+                        wf.setframerate(16000)
+                        wf.writeframes(raw_audio)
+                    buf.seek(0)
+                    r = _httpx.post(
+                        "https://api.groq.com/openai/v1/audio/transcriptions",
+                        headers={"Authorization": f"Bearer {groq_key}"},
+                        data={"model": "whisper-large-v3-turbo"},
+                        files={"file": ("ptt.wav", buf.getvalue(), "audio/wav")},
+                        timeout=4.0,
+                    )
+                    if r.status_code == 200:
+                        return (r.json().get("text") or "").strip()
+                    return ""
+                cloud_tx = await loop.run_in_executor(None, _groq_stt)
+                if cloud_tx:
+                    transcript = cloud_tx
+                    stt_engine = "groq_whisper_turbo"
+            if not transcript:
+                transcript = (await loop.run_in_executor(None, lambda: transcribe_pcm(raw_audio))).strip()
+                stt_engine = "whisper.cpp"
             if not transcript:
                 stt_status = "UNAVAILABLE"
         except Exception:
@@ -3007,9 +3063,9 @@ async def post_mesh_voice_ptt(request):
         evt_ver = MESH_STORE.record_command("", MeshRuntimeState.VERIFYING, agent_id, {"transcript": transcript})
         await broadcast_message(evt_ver)
 
-        # Local TTS synthesis (truthful degradation if assets missing)
-        tts_ok, _tts_err, wav_bytes, _tts_metrics = synthesize_speech(reply_text)
-        tts_engine = "piper_sherpa_onnx" if tts_ok and wav_bytes else "UNAVAILABLE"
+        # Two-tier TTS synthesis (Sarvam Bulbul -> local piper_sherpa_onnx)
+        tts_ok, _tts_err, wav_bytes, tts_metrics = synthesize_speech_smart(reply_text)
+        tts_engine = tts_metrics.get("tts_engine", "piper_sherpa_onnx") if (tts_ok and wav_bytes) else "UNAVAILABLE"
         audio_wav_b64 = base64.b64encode(wav_bytes).decode("ascii") if (tts_ok and wav_bytes) else None
 
         evt_done = MESH_STORE.record_command(
@@ -3243,6 +3299,8 @@ app = Starlette(
         Route("/api/skills/registry", get_skills_registry, methods=["GET"]),
         Route("/api/skills/search", get_skills_search, methods=["GET"]),
         Route("/api/repos/status", get_repos_status, methods=["GET"]),
+        Route("/api/github/status", get_github_status, methods=["GET"]),
+        Route("/api/mesh/agent/{agent_id}/panel", get_mesh_agent_panel, methods=["GET"]),
         Route("/api/advanced/paradox", post_advanced_paradox, methods=["POST"]),
         Route("/api/advanced/ghost", get_advanced_ghost, methods=["GET"]),
         Route("/api/advanced/chronoscope", get_advanced_chronoscope, methods=["GET"]),

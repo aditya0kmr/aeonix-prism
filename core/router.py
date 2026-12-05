@@ -203,6 +203,12 @@ def route_query(
 # ---------------------------------------------------------------------------
 CLOUD_PROVIDERS = [
     {
+        "id": "zai",
+        "env_key": "ZAI_API_KEY",
+        "url": "https://api.z.ai/api/paas/v4/chat/completions",
+        "model": "glm-4.7-flash",
+    },
+    {
         "id": "groq",
         "env_key": "GROQ_API_KEY",
         "url": "https://api.groq.com/openai/v1/chat/completions",
@@ -221,10 +227,16 @@ CLOUD_PROVIDERS = [
         "model": "gemini-2.0-flash",
     },
     {
+        "id": "mistral",
+        "env_key": "MISTRAL_API_KEY",
+        "url": "https://api.mistral.ai/v1/chat/completions",
+        "model": "codestral-latest",
+    },
+    {
         "id": "openrouter",
         "env_key": "OPENROUTER_API_KEY",
         "url": "https://openrouter.ai/api/v1/chat/completions",
-        "model": "meta-llama/llama-3.1-8b-instruct:free",
+        "model": "openrouter/free",
     },
 ]
 
@@ -260,6 +272,13 @@ def get_resilient_router_health() -> Dict[str, Any]:
             "cooldown_remaining_s": rem,
             "state": "cooling" if rem > 0 else "ready",
         }
+    cf_rem = _in_cooldown("cloudflare", now)
+    providers["cloudflare"] = {
+        "configured": bool(os.environ.get("CLOUDFLARE_API_TOKEN") and os.environ.get("CLOUDFLARE_ACCOUNT_ID")),
+        "model": "@cf/meta/llama-3.1-8b-instruct",
+        "cooldown_remaining_s": cf_rem,
+        "state": "cooling" if cf_rem > 0 else "ready",
+    }
     return {
         "cloud_fallback_enabled": os.environ.get("AEONIX_ENABLE_CLOUD_FALLBACK", "0") == "1",
         "providers": providers,
@@ -324,7 +343,17 @@ async def resilient_route_async(
     if cloud_enabled and scrub["allowed_cloud"]:
         timeout = httpx.Timeout(2.2, connect=1.2, read=1.0)
         async with httpx.AsyncClient(timeout=timeout, transport=transport) as client:
-            for p in CLOUD_PROVIDERS:
+            active_providers = list(CLOUD_PROVIDERS)
+            cf_token = os.environ.get("CLOUDFLARE_API_TOKEN")
+            cf_account = os.environ.get("CLOUDFLARE_ACCOUNT_ID")
+            if cf_token and cf_account:
+                active_providers.append({
+                    "id": "cloudflare",
+                    "env_key": "CLOUDFLARE_API_TOKEN",
+                    "url": f"https://api.cloudflare.com/client/v4/accounts/{cf_account}/ai/v1/chat/completions",
+                    "model": "@cf/meta/llama-3.1-8b-instruct",
+                })
+            for p in active_providers:
                 api_key = os.environ.get(p["env_key"])
                 if not api_key or _in_cooldown(p["id"]) > 0:
                     continue
