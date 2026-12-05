@@ -269,16 +269,26 @@ def get_resilient_router_health() -> Dict[str, Any]:
 
 
 def _local_deterministic_reply(clean_query: str) -> str:
+    user_q = (clean_query or "").strip()
+    if user_q.startswith("[AADYA CONTEXT:") and "]\n" in user_q:
+        user_q = user_q.split("]\n", 1)[1].strip()
+    try:
+        from aeonix.core.aadya_embodiment import recall_user_memories
+        hits = recall_user_memories(user_q, limit=1)
+        if hits and user_q:
+            return f"Recalled from memory: {hits[0]['content']}"
+    except Exception:
+        pass
     try:
         from aeonix.core.habitats import search_archivist_memories
-        mem = search_archivist_memories(clean_query)
+        mem = search_archivist_memories(user_q)
         cnt = mem.get("count", 0)
         if isinstance(cnt, int) and cnt > 0:
             top = mem["memories"][0]["content"]
             return f"Local archive match ({cnt}): {top}"
     except Exception:
         pass
-    return f"Local deterministic ack for '{clean_query[:80]}' (offline sovereign mode)."
+    return f"Acknowledged: '{user_q[:80]}' (POCO sovereign core)."
 
 
 async def resilient_route_async(

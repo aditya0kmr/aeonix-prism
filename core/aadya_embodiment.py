@@ -1196,6 +1196,20 @@ def store_user_memory(
         conn.close()
 
 
+def delete_user_memory(memory_id: int, db_path: Path = DEFAULT_EMBODIMENT_DB) -> Dict[str, Any]:
+    conn = _ensure_db(db_path)
+    try:
+        cur = conn.execute("DELETE FROM aadya_memories WHERE id = ?", (int(memory_id),))
+        try:
+            conn.execute("DELETE FROM aadya_memories_fts WHERE rowid = ?", (int(memory_id),))
+        except sqlite3.OperationalError:
+            pass
+        conn.commit()
+        return {"ok": cur.rowcount > 0, "id": int(memory_id)}
+    finally:
+        conn.close()
+
+
 def _trigram_cosine(a: str, b: str) -> float:
     sa = (a or "").lower()
     sb = (b or "").lower()

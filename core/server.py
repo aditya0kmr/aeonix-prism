@@ -2405,6 +2405,9 @@ class CentralAuthMiddleware(BaseHTTPMiddleware):
                     ("GET", "/api/mesh/aadya/backups"),
                     ("POST", "/api/mesh/aadya/backups"),
                     ("POST", "/api/mesh/aadya/backups/restore"),
+                    ("GET", "/api/mesh/aadya/memories"),
+                    ("POST", "/api/mesh/aadya/memories"),
+                    ("DELETE", "/api/mesh/aadya/memories"),
                     ("GET", "/api/mesh/chronos/timeline"),
                     ("GET", "/api/mesh/spectra/channels"),
                     ("POST", "/api/mesh/spectra/search"),
@@ -2810,6 +2813,50 @@ async def post_aadya_backups_restore(request):
         expected_sha256=str(body.get("sha256", "")),
     )
     return JSONResponse(res, status_code=200 if res.get("ok") else 400)
+
+
+async def get_aadya_memories(request):
+    """Lists or searches AADYA's stored user & call-summary memories."""
+    auth_role, _ = get_request_identity(request)
+    if auth_role not in (ROLE_POCO_CORE, ROLE_LAVENDER_CLIENT):
+        return JSONResponse({"error": "Unauthorized"}, status_code=401)
+    from aeonix.core.aadya_embodiment import recall_user_memories
+    q = request.query_params.get("q", "")
+    items = recall_user_memories(query=q, limit=25)
+    return JSONResponse({"count": len(items), "memories": items})
+
+
+async def post_aadya_memories(request):
+    """Stores a new AADYA memory entry."""
+    auth_role, _ = get_request_identity(request)
+    if auth_role not in (ROLE_POCO_CORE, ROLE_LAVENDER_CLIENT):
+        return JSONResponse({"error": "Unauthorized"}, status_code=401)
+    body = await request.json() or {}
+    from aeonix.core.aadya_embodiment import store_user_memory
+    res = store_user_memory(
+        content=str(body.get("content", "")),
+        category=str(body.get("category", "user_memory")),
+    )
+    return JSONResponse(res, status_code=200 if res.get("ok") else 400)
+
+
+async def delete_aadya_memories(request):
+    """Deletes a specific AADYA memory entry by id."""
+    auth_role, _ = get_request_identity(request)
+    if auth_role not in (ROLE_POCO_CORE, ROLE_LAVENDER_CLIENT):
+        return JSONResponse({"error": "Unauthorized"}, status_code=401)
+    mid = request.query_params.get("id")
+    if not mid:
+        try:
+            body = await request.json() or {}
+            mid = body.get("id")
+        except Exception:
+            mid = None
+    if not mid:
+        return JSONResponse({"error": "Missing memory id"}, status_code=400)
+    from aeonix.core.aadya_embodiment import delete_user_memory
+    res = delete_user_memory(int(mid))
+    return JSONResponse(res, status_code=200 if res.get("ok") else 404)
 
 
 async def get_mesh_router_health(request):
@@ -3257,6 +3304,9 @@ app = Starlette(
         Route("/api/mesh/aadya/backups", get_aadya_backups, methods=["GET"]),
         Route("/api/mesh/aadya/backups", post_aadya_backups, methods=["POST"]),
         Route("/api/mesh/aadya/backups/restore", post_aadya_backups_restore, methods=["POST"]),
+        Route("/api/mesh/aadya/memories", get_aadya_memories, methods=["GET"]),
+        Route("/api/mesh/aadya/memories", post_aadya_memories, methods=["POST"]),
+        Route("/api/mesh/aadya/memories", delete_aadya_memories, methods=["DELETE"]),
         Route("/api/mesh/chronos/timeline", get_mesh_chronos_timeline, methods=["GET"]),
         Route("/api/mesh/spectra/channels", get_mesh_spectra_channels, methods=["GET"]),
         Route("/api/mesh/spectra/search", post_mesh_spectra_search, methods=["POST"]),
