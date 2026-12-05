@@ -29,6 +29,11 @@ OUTFIT_CATALOG = [
     "Warm Slate Lounge",
     "Crisp Studio Coat",
     "Minimal Evening Charcoal",
+    "Technical Field Jacket",
+    "Social Café Trench",
+    "Festive Silk Kurta",
+    "Creative Studio Knit",
+    "Weatherproof Rain Trench",
 ]
 
 ENVIRONMENT_CATALOG = [
@@ -36,7 +41,15 @@ ENVIRONMENT_CATALOG = [
     {"name": "Studio Daylight", "lighting": "DAYLIGHT_CRISP", "accent_hex": "#71D4FF"},
     {"name": "Evening Amber Lounge", "lighting": "AMBER_LOW", "accent_hex": "#E6A85C"},
     {"name": "Deep Focus Study", "lighting": "COOL_SLATE", "accent_hex": "#7BE0C3"},
+    {"name": "Cosmic Observatory", "lighting": "STARLIGHT_DEEP", "accent_hex": "#818CF8"},
+    {"name": "Forest Sanctuary", "lighting": "NATURE_SOFT", "accent_hex": "#4ADE80"},
+    {"name": "Creative Loft", "lighting": "WARM_STUDIO", "accent_hex": "#F472B6"},
 ]
+
+WARDROBE_AUTONOMY_LEVELS = ("AUTOMATIC", "SUGGESTED", "INDEPENDENT")
+ENV_AUTONOMY_LEVELS = ("REACTIVE", "PROACTIVE", "CREATIVE")
+ATMOSPHERES = ("CLEAR", "RAIN", "MIST", "AURORA", "STARFIELD")
+SOUNDSCAPES = ("NONE", "ROOM_AMBIENCE", "RAIN_AMBIENCE", "NATURE")
 
 PERSONALITY_MODES = (
     "EVERYDAY",
@@ -125,6 +138,7 @@ def _default_state() -> Dict[str, Any]:
         "wardrobe": {
             "current_outfit": OUTFIT_CATALOG[0],
             "auto_style": True,
+            "wardrobe_autonomy": "SUGGESTED",
         },
         "appearance": {
             "body_preset": "original",
@@ -136,6 +150,10 @@ def _default_state() -> Dict[str, Any]:
             "current_environment": ENVIRONMENT_CATALOG[0]["name"],
             "lighting": ENVIRONMENT_CATALOG[0]["lighting"],
             "accent_hex": ENVIRONMENT_CATALOG[0]["accent_hex"],
+            "environment_autonomy": "REACTIVE",
+            "environment_locked": False,
+            "atmosphere": "CLEAR",
+            "soundscape": "ROOM_AMBIENCE",
         },
         "calling_prefs": {
             "user_can_call": True,
@@ -519,6 +537,10 @@ def update_embodiment_state(
     if "auto_style" in patch:
         st["wardrobe"]["auto_style"] = bool(patch["auto_style"])
 
+    wa = patch.get("wardrobe_autonomy")
+    if isinstance(wa, str) and wa.strip().upper() in WARDROBE_AUTONOMY_LEVELS and actor == "user":
+        st["wardrobe"]["wardrobe_autonomy"] = wa.strip().upper()
+
     bp = patch.get("body_preset")
     if isinstance(bp, str) and bp.strip().lower() in BODY_PRESETS:
         st.setdefault("appearance", {})["body_preset"] = bp.strip().lower()
@@ -532,15 +554,31 @@ def update_embodiment_state(
     if "face_identity_lock" in patch and actor == "user":
         st.setdefault("appearance", {})["face_identity_lock"] = bool(patch["face_identity_lock"])
 
+    if "environment_locked" in patch and actor == "user":
+        st.setdefault("environment", {})["environment_locked"] = bool(patch["environment_locked"])
+
+    ea = patch.get("environment_autonomy")
+    if isinstance(ea, str) and ea.strip().upper() in ENV_AUTONOMY_LEVELS and actor == "user":
+        st.setdefault("environment", {})["environment_autonomy"] = ea.strip().upper()
+
+    atm = patch.get("atmosphere")
+    if isinstance(atm, str) and atm.strip().upper() in ATMOSPHERES:
+        if actor == "user" or not st.get("environment", {}).get("environment_locked", False):
+            st.setdefault("environment", {})["atmosphere"] = atm.strip().upper()
+
+    snd = patch.get("soundscape")
+    if isinstance(snd, str) and snd.strip().upper() in SOUNDSCAPES:
+        st.setdefault("environment", {})["soundscape"] = snd.strip().upper()
+
     env_name = patch.get("environment")
     if isinstance(env_name, str) and env_name.strip():
-        matched_env = next((e for e in ENVIRONMENT_CATALOG if e["name"].lower() == env_name.strip().lower()), None)
-        if matched_env:
-            st["environment"] = {
-                "current_environment": matched_env["name"],
-                "lighting": matched_env["lighting"],
-                "accent_hex": matched_env["accent_hex"],
-            }
+        if actor == "user" or not st.get("environment", {}).get("environment_locked", False):
+            matched_env = next((e for e in ENVIRONMENT_CATALOG if e["name"].lower() == env_name.strip().lower()), None)
+            if matched_env:
+                env_obj = st.setdefault("environment", {})
+                env_obj["current_environment"] = matched_env["name"]
+                env_obj["lighting"] = matched_env["lighting"]
+                env_obj["accent_hex"] = matched_env["accent_hex"]
 
     cp = patch.get("calling_prefs")
     if isinstance(cp, dict):
