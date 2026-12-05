@@ -2538,6 +2538,13 @@ async def post_mesh_command(request):
             ram = check_ram_guard()
             result_payload["reply"] = f"POCO RSS={ram.get('rss_mb')}MB, procs={ram.get('child_processes')}/16, safe={ram.get('is_safe')}"
             result_payload["data"] = ram
+        elif lowered.startswith("remember "):
+            from aeonix.core.aadya_embodiment import store_user_memory
+            mem_text = action[9:].strip()
+            mem_res = store_user_memory(mem_text)
+            result_payload["route_used"] = "aadya_memory"
+            result_payload["reply"] = f"Remembered: {mem_res.get('content', mem_text)}" if mem_res.get("ok") else mem_res.get("error", "Unable to store memory")
+            result_payload["data"] = mem_res
         elif lowered.startswith("play "):
             from aeonix.core.spectra_mesh import search_channels
             ch_query = action[5:].strip()
@@ -2552,7 +2559,9 @@ async def post_mesh_command(request):
                 result_payload["route_used"] = "spectra_fast_path"
                 result_payload["reply"] = f"No channel matched '{ch_query}'"
         else:
-            routed = await resilient_route_async(action, privacy_scope=privacy_scope)
+            from aeonix.core.aadya_embodiment import enrich_prompt_with_living_context
+            enriched_action = enrich_prompt_with_living_context(action, privacy_scope=privacy_scope)
+            routed = await resilient_route_async(enriched_action, privacy_scope=privacy_scope)
             result_payload["reply"] = routed.get("reply", "")
             result_payload["route_used"] = routed.get("route_used", "local_deterministic_fallback")
             result_payload["redacted"] = routed.get("redacted", False)
@@ -2888,8 +2897,14 @@ async def post_mesh_voice_ptt(request):
         elif "status" in lowered or "health" in lowered or "ram" in lowered or "briefing" in lowered:
             ram = check_ram_guard()
             reply_text = f"POCO RSS={ram.get('rss_mb')}MB, procs={ram.get('child_processes')}/16, safe={ram.get('is_safe')}"
+        elif lowered.startswith("remember "):
+            from aeonix.core.aadya_embodiment import store_user_memory
+            mem_res = store_user_memory(transcript[9:].strip())
+            reply_text = f"Remembered: {mem_res.get('content', '')}" if mem_res.get("ok") else mem_res.get("error", "Unable to store memory")
         else:
-            routed = await resilient_route_async(transcript, privacy_scope=privacy_scope)
+            from aeonix.core.aadya_embodiment import enrich_prompt_with_living_context
+            enriched_transcript = enrich_prompt_with_living_context(transcript, privacy_scope=privacy_scope)
+            routed = await resilient_route_async(enriched_transcript, privacy_scope=privacy_scope)
             reply_text = routed.get("reply", "")
             route_used = routed.get("route_used", "local_deterministic_fallback")
 

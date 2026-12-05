@@ -284,6 +284,16 @@ def _ensure_db(db_path: Path = DEFAULT_EMBODIMENT_DB) -> sqlite3.Connection:
         )
         """
     )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS aadya_memories (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            category TEXT NOT NULL DEFAULT 'user_memory',
+            content TEXT NOT NULL,
+            created_at REAL NOT NULL
+        )
+        """
+    )
     conn.commit()
     return conn
 
@@ -1099,3 +1109,80 @@ def list_aadya_backups(
             }
         )
     return items
+
+
+def store_user_memory(
+    content: str,
+    category: str = "user_memory",
+    db_path: Path = DEFAULT_EMBODIMENT_DB,
+) -> Dict[str, Any]:
+    clean = (content or "").strip()[:500]
+    if not clean:
+        return {"ok": False, "error": "Memory content required"}
+    conn = _ensure_db(db_path)
+    try:
+        now = time.time()
+        cur = conn.execute(
+            "INSERT INTO aadya_memories (category, content, created_at) VALUES (?, ?, ?)",
+            ((category or "user_memory")[:40], clean, now),
+        )
+        conn.commit()
+        return {"ok": True, "id": cur.lastrowid, "content": clean, "created_at": now}
+    finally:
+        conn.close()
+
+
+def recall_user_memories(
+    query: str = "",
+    limit: int = 3,
+    db_path: Path = DEFAULT_EMBODIMENT_DB,
+) -> List[Dict[str, Any]]:
+    if not db_path.exists():
+        return []
+    tokens = [t.strip().lower() for t in (query or "").split() if len(t.strip()) >= 3][:4]
+    conn = _ensure_db(db_path)
+    try:
+        if tokens:
+            clauses = " OR ".join("LOWER(content) LIKE ?" for _ in tokens)
+            params = [f"%{t}%" for t in tokens] + [max(1, min(limit, 10))]
+            rows = conn.execute(
+                f"SELECT id, category, content, created_at FROM aadya_memories WHERE {clauses} ORDER BY id DESC LIMIT ?",
+                tuple(params),
+            ).fetchall()
+        else:
+            rows = []
+        if not rows:
+            rows = conn.execute(
+                "SELECT id, category, content, created_at FROM aadya_memories ORDER BY id DESC LIMIT ?",
+                (max(1, min(limit, 10)),),
+            ).fetchall()
+        return [
+            {"id": r[0], "category": r[1], "content": r[2], "created_at": r[3]}
+            for r in rows
+        ]
+    finally:
+        conn.close()
+
+
+def enrich_prompt_with_living_context(
+    user_text: str,
+    privacy_scope: str = "PUBLIC_SAFE",
+    db_path: Path = DEFAULT_EMBODIMENT_DB,
+) -> str:
+    """Prepends AADYA's live embodiment state and recalled memories to LLM prompts."""
+    st = load_embodiment_state(db_path)
+    ctx_parts = [
+        f"mode={st.get('personality_mode', 'EVERYDAY')}",
+        f"mood={st.get('mood_label', 'CALM')}",
+        f"outfit={st.get('wardrobe', {}).get('current_outfit', 'Basalt Tailored Blazer')}",
+        f"env={st.get('environment', {}).get('current_environment', 'Central Residence')}",
+    ]
+    recalled_snippets: List[str] = []
+    if (privacy_scope or "").upper() != "RESTRICTED":
+        for m in recall_user_memories(user_text, limit=3, db_path=db_path):
+            recalled_snippets.append(m["content"][:100])
+    header = "[AADYA CONTEXT: " + ", ".join(ctx_parts)
+    if recalled_snippets:
+        header += " | MEMORIES: " + " ; ".join(recalled_snippets)
+    header += "]"
+    return f"{header}\n{user_text}"

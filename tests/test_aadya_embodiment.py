@@ -268,6 +268,25 @@ class TestAadyaEmbodimentAndCalling(unittest.TestCase):
             self.assertTrue(delete_routine(r["id"], db_path=db)["ok"])
             self.assertEqual(len(list_routines(db_path=db)), 0)
 
+    def test_memory_store_recall_and_living_context(self):
+        from aeonix.core.aadya_embodiment import (
+            enrich_prompt_with_living_context,
+            recall_user_memories,
+            store_user_memory,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "mem.db"
+            s1 = store_user_memory("Aditya prefers warm amber lighting at night", db_path=db)
+            self.assertTrue(s1["ok"])
+            recalled = recall_user_memories("amber lighting", db_path=db)
+            self.assertEqual(len(recalled), 1)
+            prompt = enrich_prompt_with_living_context("Adjust the lights", db_path=db)
+            self.assertIn("[AADYA CONTEXT:", prompt)
+            self.assertIn("warm amber lighting", prompt)
+            restricted = enrich_prompt_with_living_context("Adjust the lights", privacy_scope="RESTRICTED", db_path=db)
+            self.assertNotIn("warm amber lighting", restricted)
+
 
 if __name__ == "__main__":
     unittest.main()
